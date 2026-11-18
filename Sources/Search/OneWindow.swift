@@ -194,7 +194,9 @@ extension Browsers {
         window.isExcludedFromWindowsMenu = false
         old?.animationBehavior = .none
         old?.isExcludedFromWindowsMenu = true
-        if Store.testing && NSApp.isHidden {
+        if FullScreenProfiles.trade(next, over: current) {
+            // Manifold: in full screen, the windows trade browsers and stay.
+        } else if Store.testing && NSApp.isHidden {
             // A hidden probe: nothing is ordered in (see show), only out.
             old?.orderOut(nil)
         } else {
