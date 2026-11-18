@@ -90,6 +90,9 @@ enum SettingsIndex {
         .init(id: "permissions", page: .privacy, title: "Site permissions", icon: "checkmark.shield"),
         .init(id: "clear", page: .privacy, title: "Clear", icon: "trash"),
 
+        // Manifold (ExtensionSites.swift): only for the find field; the page draws its own.
+        .init(id: "extensions", page: .extensions, title: "Your extensions", icon: "puzzlepiece.extension"),
+
         .init(id: "mouse", page: .keyboard, title: "Mouse and trackpad", icon: "computermouse"),
         .init(id: "anywhere", page: .keyboard, title: "From any app", icon: "macwindow.on.rectangle"),
 
@@ -528,6 +531,13 @@ enum SettingsIndex {
         .init(id: "note.links", group: "links", icon: "link",
               title: "Show where links go", detail: "Always there: a link's address at the bottom of the page",
               keys: ["links.show"], words: ["status bar", "hover"], kind: .note, findOnly: true),
+        // Manifold (ExtensionSites.swift).
+        .init(id: "note.extensionSites", group: "extensions", icon: "globe",
+              title: "Where each extension runs", detail: "Always there: the arrow beside an extension, or right-click its button",
+              more: "On all the sites it asks for, on sites you list, or only when you click it. A list of sites it never runs on comes first.",
+              keys: ["manifold.extensionSites"],
+              words: ["site access", "sites", "domains", "websites", "allow", "block", "never", "on click", "permissions", "chrome", "safari"],
+              kind: .note, findOnly: true),
         .init(id: "note.flick", group: "video", icon: "hand.raised.fingers.spread",
               title: "Flick the floating video to a corner", detail: "Always there: two fingers send it to the corner they point at",
               keys: ["float.flicks"], words: ["flick", "corner"], kind: .note, findOnly: true),

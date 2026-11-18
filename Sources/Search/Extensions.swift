@@ -1039,6 +1039,7 @@ final class Extensions: NSObject, ObservableObject {
         loadedBefore.remove(id)
         Store.settings.removeObject(forKey: "extensions.newtab.\(id)")
         Store.settings.removeObject(forKey: "extensions.private.\(id)")
+        ExtensionSites.forget(id)  // Manifold
         installed.removeAll { $0.id == id }
         save()
         try? FileManager.default.removeItem(at: Extensions.folder(for: id))
@@ -1342,7 +1343,7 @@ final class Extensions: NSObject, ObservableObject {
     /// extension pages, another's or all of them, nor for files on this Mac
     /// (see `fence`, which is set after).
     static func grantSites(_ context: WKWebExtensionContext) {
-        let patterns = context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }
+        let patterns = ExtensionSites.granted(context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }, for: context)  // Manifold: only the sites you allow
         for pattern in patterns {
             // WebKit copies injected scripts per granted pattern. A wildcard
             // already covers its named hosts; keep schemes and paths unchanged.
@@ -1362,6 +1363,7 @@ final class Extensions: NSObject, ObservableObject {
     /// looks at those first — which is why none is ever made (see
     /// `reachesExtensions`). Set again after anything is granted.
     static func fence(_ context: WKWebExtensionContext) {
+        defer { ExtensionSites.fence(context) }  // Manifold: never on the sites you refused, after every grant here
         // WebKit takes back any grant that covers what is refused here, so a
         // refusal of extension pages wipes a grant of <all_urls> the moment
         // it is made — permissions.request said yes, contains() says no, and
@@ -2328,6 +2330,7 @@ private struct ExtensionActions: View {
             SwiftUI.Button("Options…") { extensions.openOptions(id) }
         }
         SwiftUI.Button("Reload") { extensions.reload(id) }
+        ExtensionSiteMenu(id: id)  // Manifold
         Divider()
         SwiftUI.Button("Remove “\(name)”…") { ExtensionActions.confirmRemove(id, name: name, extensions) }
     }
