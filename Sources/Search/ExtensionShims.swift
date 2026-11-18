@@ -4228,7 +4228,8 @@ enum ExtensionShims {
     /// with groups off in Settings, where they are kept without a heading
     /// in the column (see the tab groups cases in `run`).
     static func listedGroups(_ browser: Browser) -> [TabGroup] {
-        browser.tabGroups.filter { !browser.tabs(in: $0.id).isEmpty }
+        if ExtensionSpaces.on { return ExtensionSpaces.groups(of: browser) }  // Manifold: every space's
+        return browser.tabGroups.filter { !browser.tabs(in: $0.id).isEmpty }
     }
 
     /// A group by its number in whichever window has it.
@@ -4970,6 +4971,10 @@ enum ExtensionShims {
             switch api {
             case "tabs.move":
                 let wanted = args.dropFirst().first as? Int ?? -1
+                if ExtensionSpaces.on {  // Manifold: within its own space only
+                    if let index = try ExtensionSpaces.place(for: tab, at: wanted, among: visible, in: browser) { browser.move(tab, to: index) }
+                    break
+                }
                 let target = visible[wanted < 0 || wanted >= visible.count ? visible.count - 1 : wanted]
                 if let index = browser.tabs.firstIndex(where: { $0.id == target.id }) { browser.move(tab, to: index) }
             case "tabs.discard":
@@ -5103,7 +5108,9 @@ enum ExtensionShims {
             let places: [Any] = first as? [Any] ?? []
             return places.map { place -> Int in
                 guard let tab = located(place, context: context, owner: owner),
-                      let home = owner.browser(of: tab), let group = home.group(of: tab) else { return -1 }
+                      let home = owner.browser(of: tab),
+                      let group = ExtensionSpaces.on ? ExtensionSpaces.group(of: tab, in: home) : home.group(of: tab)  // Manifold
+                else { return -1 }
                 return TabGroup.number(group)
             }
         // A group's number is the extension's in every window, as in
@@ -5120,6 +5127,8 @@ enum ExtensionShims {
             return chromeGroup(try listedGroup(first).group)
         case "tabGroups.update":
             let (group, browser) = try listedGroup(first)
+            // Manifold: a group of a space not on screen is listed, and left as it is.
+            guard browser.tabGroups.contains(where: { $0.id == group.id }) else { throw Unsupported(what: ExtensionSpaces.elsewhere) }
             let props = args.dropFirst().first as? [String: Any] ?? [:]
             if let title = props["title"] as? String { browser.renameTabGroup(group.id, to: title) }
             if let collapsed = props["collapsed"] as? Bool, collapsed != group.collapsed { browser.toggleTabGroup(group.id) }
@@ -5138,6 +5147,7 @@ enum ExtensionShims {
             guard tabs.allSatisfy({ $0.pin == nil && !$0.shy }) else {
                 throw Unsupported(what: "Pinned and private tabs can't be grouped")
             }
+            for tab in tabs { try ExtensionSpaces.requireShown(tab, in: browser) }  // Manifold
             let target: UUID
             if let number = args.dropFirst().first as? Int, number != -1 {
                 target = try listedGroup(number, in: browser).id
@@ -5151,6 +5161,7 @@ enum ExtensionShims {
         case "tabs.ungroup":
             let places: [Any] = first as? [Any] ?? []
             for tab in places.compactMap({ located($0, context: context, owner: owner) }) {
+                if let home = owner.browser(of: tab) { try ExtensionSpaces.requireShown(tab, in: home) }  // Manifold
                 owner.browser(of: tab)?.move(tab, toGroup: nil)
             }
             return nil

@@ -17,6 +17,8 @@ import WebKit
 //              extension `id`'s sites unfolded
 //   "site-menu" the extension's toolbar menu on the page in front: `allow`
 //              or `never` set to `on`, as its two ticks would
+//   "extensions" how many tabs the extensions' record follows and holds
+//              (ExtensionSpaces.swift)
 
 @MainActor
 enum ForkBench {
@@ -224,6 +226,10 @@ enum ForkBench {
             host.cacheDisplay(in: host.bounds, to: picture)
             try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
             return ["saved": path]
+        case "extensions":
+            // What the extensions' record follows (ExtensionSpaces.swift).
+            if #available(macOS 15.4, *) { return Extensions.shared.spacesStatus }
+            return ["on": false]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

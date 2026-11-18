@@ -64,7 +64,7 @@ final class Extensions: NSObject, ObservableObject {
     /// The loaded ones, by id.
     @Published private(set) var contexts: [String: WKWebExtensionContext] = [:]
     /// Bumped when any extension's button changes — icon, badge, enabled.
-    @Published private(set) var actionsChanged = 0
+    @Published var actionsChanged = 0  // Manifold: set in ExtensionSpaces.swift too
     /// Store ids being fetched and installed right now.
     @Published private(set) var busy: Set<String> = []
     /// Errors an extension's pages and worker ran into, newest last, a few
@@ -80,17 +80,18 @@ final class Extensions: NSObject, ObservableObject {
     /// The browser to act in when an extension opens something or is told
     /// something: the window in front's (see Windows.swift).
     var browser: Browser? { Browsers.front ?? Browsers.primary }
-    private var adapters: [Tab.ID: ExtensionTab] = [:]
+    // Manifold: these four, `windows` and `following` are ExtensionSpaces.swift's too.
+    var adapters: [Tab.ID: ExtensionTab] = [:]
     /// Each window's row as WebKit last heard it, by browser.
-    private var orders: [ObjectIdentifier: [Tab.ID]] = [:]
-    private var watching: [Tab.ID: [AnyCancellable]] = [:]
+    var orders: [ObjectIdentifier: [Tab.ID]] = [:]
+    var watching: [Tab.ID: [AnyCancellable]] = [:]
     /// Pages you see that are in no window's row (see openedAside).
-    private var aside: Set<Tab.ID> = []
+    var aside: Set<Tab.ID> = []
     private var bag = Set<AnyCancellable>()
     /// Each window's adapter, by browser.
-    private var windows: [ObjectIdentifier: ExtensionWindow] = [:]
+    var windows: [ObjectIdentifier: ExtensionWindow] = [:]
     /// Each window's subscriptions to its row and its tab in front.
-    private var following: [ObjectIdentifier: [AnyCancellable]] = [:]
+    var following: [ObjectIdentifier: [AnyCancellable]] = [:]
     /// A tab gone from one window's row into another's, and where it was.
     private var inTransit: [Tab.ID: (window: ObjectIdentifier, orders: [String: [Tab.ID]])] = [:]
     /// Every extension switched on has loaded, at launch.
@@ -321,7 +322,7 @@ final class Extensions: NSObject, ObservableObject {
     /// let in (Settings › Extensions). Even to one you have, only the ones
     /// made since some extension was let in carry the controller; one made
     /// before has no page an extension could reach.
-    private func seen(_ tab: Tab) -> Bool { !tab.shy || tab.carriesExtensions }
+    func seen(_ tab: Tab) -> Bool { !tab.shy || tab.carriesExtensions }  // Manifold: not private
     func seen(_ tab: Tab, for context: WKWebExtensionContext) -> Bool {
         seen(tab) && (!tab.shy || context.hasAccessToPrivateData)
     }
@@ -329,7 +330,9 @@ final class Extensions: NSObject, ObservableObject {
     /// A window's tabs as this extension sees them. WebKit's indices and the
     /// shim's places both count in this list.
     func visibleTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
-        browser.tabs.filter { seen($0, for: context) }
+        // Manifold: every space's rows (ExtensionSpaces.swift).
+        if ExtensionSpaces.on { return ExtensionSpaces.listing(of: browser).tabs(privateToo: context.hasAccessToPrivateData) }
+        return browser.tabs.filter { seen($0, for: context) }
     }
 
     /// The first window's: what a bare tab index means.
@@ -377,7 +380,8 @@ final class Extensions: NSObject, ObservableObject {
 
     /// The window a tab is in, when it is in one's row.
     func browser(of tab: Tab) -> Browser? {
-        Browsers.all.first { $0.tabs.contains { $0.id == tab.id } }
+        if ExtensionSpaces.on { return ExtensionSpaces.home(of: tab) }  // Manifold
+        return Browsers.all.first { $0.tabs.contains { $0.id == tab.id } }
     }
 
     func activeAdapter(for context: WKWebExtensionContext) -> ExtensionTab? {
@@ -399,6 +403,7 @@ final class Extensions: NSObject, ObservableObject {
     /// A window's browser, told to WebKit and followed: its row and its
     /// tab in front.
     func attach(_ browser: Browser) {
+        spacesWindowsChanged()  // Manifold
         let key = ObjectIdentifier(browser)
         guard following[key] == nil else { return }
         controller.didOpenWindow(window(of: browser))
@@ -422,7 +427,7 @@ final class Extensions: NSObject, ObservableObject {
             browser.$tabGroups
                 .dropFirst()
                 .sink { _ in ExtensionWatch.groups.changed() },
-        ]
+        ] + followSpaces(browser)  // Manifold
     }
 
     /// Its window closed for good: its tabs, then the window, gone for WebKit.
@@ -430,6 +435,7 @@ final class Extensions: NSObject, ObservableObject {
         let key = ObjectIdentifier(browser)
         anchors.removeValue(forKey: key)
         guard following.removeValue(forKey: key) != nil else { return }
+        if ExtensionSpaces.on { detachSpaces(key) }  // Manifold
         for id in orders.removeValue(forKey: key) ?? [] {
             if let adapter = adapters[id] {
                 for context in contexts.values where context.openTabs.contains(adapter) {
@@ -450,6 +456,7 @@ final class Extensions: NSObject, ObservableObject {
     }
 
     private func follow(_ tabs: [Tab], in browser: Browser) {
+        if ExtensionSpaces.on { return refreshSpaces() }  // Manifold
         let key = ObjectIdentifier(browser)
         let order = orders[key] ?? []
         let oldOrders = visibleOrders(order)
@@ -571,7 +578,7 @@ final class Extensions: NSObject, ObservableObject {
         }
     }
 
-    private func watch(_ tab: Tab) {
+    func watch(_ tab: Tab) {  // Manifold: not private
         let id = tab.id
         func changed(_ properties: WKWebExtension.TabChangedProperties) {
             guard let adapter = adapters[id] else { return }
@@ -591,6 +598,7 @@ final class Extensions: NSObject, ObservableObject {
     }
 
     private func activated(from old: Tab.ID?, to new: Tab.ID?, in browser: Browser) {
+        if ExtensionSpaces.on { return activatedInSpaces(from: old, to: new) }  // Manifold
         guard let new, let tab = browser.tabs.first(where: { $0.id == new }), seen(tab) else { return }
         let previous = old.flatMap { id in browser.tabs.first(where: { $0.id == id }) }
         for context in contexts.values where seen(tab, for: context) {
@@ -663,6 +671,7 @@ final class Extensions: NSObject, ObservableObject {
             Extensions.watchTouches()
             context.hasAccessToPrivateData = Extensions.mayGoPrivate(context)
             let undoRecovery = ExtensionWorkerRecovery.shared.register(context)
+            spacesBeforeLoad()  // Manifold
             do { try controller.load(context) }
             catch { undoRecovery(); throw error }
             watch(context)
@@ -713,6 +722,7 @@ final class Extensions: NSObject, ObservableObject {
         // Its ports read as gone only once WebKit has had a turn.
         DispatchQueue.main.async { ExtensionNative.stopOrphans() }
         contexts[id] = nil
+        if contexts.isEmpty { restSpaces() }  // Manifold
         actionsChanged += 1
         // Disable/remove must release resources even when WebKit refuses the
         // unload. Only revive uses this result to decide whether to reload.
@@ -930,6 +940,7 @@ final class Extensions: NSObject, ObservableObject {
         // unload and load the same instance, keeping its prepared resources.
         do {
             loadedBefore.insert(id)
+            spacesBeforeLoad()  // Manifold
             try controller.load(context)
             contexts[id] = context
             openAside(in: context)
@@ -1821,7 +1832,8 @@ extension Extensions: WKWebExtensionControllerDelegate {
             guard let tab = (asked as? ExtensionTab)?.tab, seen(tab, for: extensionContext), let from = browser(of: tab) else {
                 throw NSError(domain: "Manifold", code: 1, userInfo: [NSLocalizedDescriptionKey: "No tab with that id."])
             }
-            guard tab.pin == nil, !tab.bench, moving.first.map({ $0.from.profileID == from.profileID }) ?? true else {
+            guard tab.pin == nil, !tab.bench, ExtensionSpaces.shown(tab, in: from),  // Manifold: from the row on screen
+                  moving.first.map({ $0.from.profileID == from.profileID }) ?? true else {
                 throw NSError(domain: "Manifold", code: 4, userInfo: [NSLocalizedDescriptionKey: "That tab can't be moved to another window."])
             }
             moving.append((tab, from))
@@ -2047,6 +2059,9 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
 
     func indexInWindow(for context: WKWebExtensionContext) -> Int {
         guard !aside, let tab, let browser else { return NSNotFound }
+        if ExtensionSpaces.on {  // Manifold: looked up, not walked
+            return ExtensionSpaces.listing(of: browser).index(of: tab.id, privateToo: context.hasAccessToPrivateData) ?? NSNotFound
+        }
         return owner.visibleTabs(of: browser, for: context).firstIndex { $0.id == tab.id } ?? NSNotFound
     }
 
@@ -2084,6 +2099,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func setPinned(_ pinned: Bool, for context: WKWebExtensionContext) async throws {
         try checkAccess(context)
         guard let tab, let browser else { return }
+        try ExtensionSpaces.requireShown(tab, in: browser)  // Manifold
         if pinned, tab.pin == nil { browser.pin(tab) }
         if !pinned, tab.pin != nil { browser.unpin(tab) }
     }
@@ -2105,6 +2121,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         let url = Extensions.current(url)
         let here = tab.built?.url ?? tab.address
         if url.scheme == Extensions.scheme, here?.scheme != Extensions.scheme || here?.host != url.host, let browser {
+            try ExtensionSpaces.requireShown(tab, in: browser)  // Manifold
             browser.replace(tab, going: url)
             return
         }
@@ -2123,6 +2140,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func close(for context: WKWebExtensionContext) async throws {
         try checkAccess(context)
         guard let tab else { return }
+        if let browser, ExtensionSpaces.close(tab, in: browser) { return }  // Manifold: another space's
         browser?.close(tab)
     }
 
@@ -2181,7 +2199,9 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     /// windows.remove.
     func close(for context: WKWebExtensionContext) async throws {
-        guard context.hasAccessToPrivateData || browser?.tabs.contains(where: { $0.shy }) != true else {
+        // Manifold: with every space's tabs shown, every space's private tabs.
+        let held = browser.map { ExtensionSpaces.on ? ExtensionSpaces.rows(of: $0).flatMap(\.tabs) : $0.tabs } ?? []
+        guard context.hasAccessToPrivateData || !held.contains(where: { $0.shy }) else {
             throw NSError(domain: "Manifold", code: 1, userInfo: [NSLocalizedDescriptionKey: "The window contains private tabs this extension cannot access."])
         }
         browser?.window?.performClose(nil)
