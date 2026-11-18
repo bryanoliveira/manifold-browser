@@ -74,7 +74,7 @@ enum ForkBench {
             // A tab menu's item, opened on the tab `id` (picked first with
             // `split pick`): `op` pin, square, unpin, delete, row, folder,
             // space (to the space at `index`, from 1), window, duplicate,
-            // mute, sleep, drag (to `to` in the column's order).
+            // mute, sleep, drag (to `to` in the column's order), land, place.
             guard let ref = (request["id"] as? String)?.lowercased(),
                   let tab = browser.tabs.first(where: { Bench.short($0).hasPrefix(ref) }) else { return ["error": "no tab"] }
             switch request["op"] as? String {
@@ -92,6 +92,21 @@ enum ForkBench {
             case "mute": browser.toggleMutePicked(tab)
             case "sleep": browser.sleepPicked(tab)
             case "drag": browser.moveDisplayedTab(tab, to: request["to"] as? Int ?? 0)
+            case "land", "place":
+                // Let go across the line ("land": `onto` squares, listed or
+                // loose, at `at`) or among the pinned rows ("place"), into the
+                // folder whose id is `folder`, beside the tab `anchor` (`after`).
+                let folder = browser.pinFolders.first { $0.id.uuidString == request["folder"] as? String }?.id
+                let anchor = (request["anchor"] as? String).flatMap { ref in browser.tabs.first { Bench.short($0).hasPrefix(ref) }?.id }
+                let place = PinTree.Place(folder: folder, anchor: anchor, after: request["after"] as? Bool ?? false)
+                let at = request["at"] as? Int ?? 0
+                if request["op"] as? String == "place" { browser.movePinPicked(tab, to: place); break }
+                let onto: PinDrop.Target = switch request["onto"] as? String {
+                case "squares": .squares(at)
+                case "loose": .loose(at)
+                default: .listed(at)
+                }
+                browser.landPicked(tab, onto: onto, folderPlace: folder == nil && anchor == nil ? nil : place)
             default: return ["error": "no such op"]
             }
             return ["title": browser.pickedTitle("Pin", "Pin", with: tab)]

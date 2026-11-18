@@ -60,10 +60,13 @@ extension Browser {
         }
     }
 
-    /// A new folder holding every picked row that may go in one.
+    /// A new folder holding every picked row that may go in one. Picked
+    /// tabs not yet pinned are pinned as rows first, so all of them go in.
     func newPinFolderPicked(holding tab: Tab) {
+        let going = picked(with: tab)
+        for each in going where each.pin == nil && each.isWeb && !each.shy { pin(each, listed: true) }
         guard let made = newPinFolder(holding: tab) else { return }
-        for each in picked(with: tab) where each !== tab && each.pin != nil && takesFolder(each) {
+        for each in going where each !== tab && each.pin != nil && takesFolder(each) {
             movePin(each, into: made)
         }
     }
@@ -132,5 +135,46 @@ extension Browser {
     /// Put to Sleep is open while any of them may sleep.
     func canSleepPicked(_ tab: Tab) -> Bool {
         picked(with: tab).contains { awake(because: $0) == nil }
+    }
+}
+
+// MARK: - carried across the column
+
+extension Browser {
+    /// A tab carried across the line between pins and tabs and let go there
+    /// (the column's `land`): it and every tab carried with it (see
+    /// `carried`), in the row's order from the place shown. `listed`: onto
+    /// the pinned rows; `folderPlace`: the place among the folders shown.
+    func landPicked(_ tab: Tab, onto target: PinDrop.Target, folderPlace: PinTree.Place?) {
+        let going = carried(with: tab)
+        var placed = 0
+        switch target {
+        case .squares(let at):
+            for each in going where pinDropped(each, listed: false, at: at + placed) { placed += 1 }
+        case .listed(let at):
+            for each in going where pinDropped(each, listed: true, at: at + placed) { placed += 1 }
+            guard showsPinFolderRows else { break }
+            if let place = folderPlace { movePinPicked(tab, to: place) } else { arrangePinFolders() }
+        case .loose(let at):
+            // Each to the same place, the last first: upstream's move there
+            // carries the picked tabs already unpinned along with it, so the
+            // block keeps its order.
+            for each in going.reversed() { unpinDropped(each, at: at) }
+        case .group(let id):
+            for each in going { unpinDropped(each, at: 0, group: id) }
+        }
+    }
+
+    /// Pinned rows carried among the folders and let go at `place`: the
+    /// first of them there, the others after it, in the row's order.
+    func movePinPicked(_ tab: Tab, to place: PinTree.Place) {
+        let going = carried(with: tab).filter { takesFolder($0) }
+        guard going.count > 1, let first = going.first else { return movePin(tab, to: place) }
+        movePin(first, to: place)
+        var previous = first
+        for each in going.dropFirst() {
+            movePin(each, into: place.folder, anchor: previous.id, after: true)
+            previous = each
+        }
     }
 }

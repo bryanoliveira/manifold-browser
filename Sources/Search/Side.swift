@@ -805,7 +805,7 @@ struct SideBar: View {
         showFolderDrop(nil)
         if land(tab, point) { return true }
         guard point != nil, let place else { return false }
-        withAnimation(Motion.settle) { browser.movePin(tab, to: place) }
+        withAnimation(Motion.settle) { browser.movePinPicked(tab, to: place) }  // Manifold: the picked too
         return true
     }
 
@@ -1094,15 +1094,8 @@ struct SideBar: View {
         }
         withAnimation(Motion.settle) {
             crossing = nil
-            switch shown {
-            case .squares(let at): browser.pinDropped(tab, listed: false, at: at)
-            case .listed(let at):
-                if browser.pinDropped(tab, listed: true, at: at), browser.showsPinFolderRows {
-                    if let place = folderDrop { browser.movePin(tab, to: place) } else { browser.arrangePinFolders() }
-                }
-            case .loose(let at): browser.unpinDropped(tab, at: at)
-            case .group(let id): browser.unpinDropped(tab, at: 0, group: id)
-            }
+            // Manifold: with the tabs picked with it (PickedActions.swift).
+            browser.landPicked(tab, onto: shown, folderPlace: folderDrop)
         }
         return true
     }
