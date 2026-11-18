@@ -72,6 +72,7 @@ final class Browser: NSObject, ObservableObject {
     @Published var activeID: Tab.ID? {
         didSet {
             ColumnMemo.changed()  // Manifold
+            ExtensionSpaces.changed()  // Manifold: the tab on screen is shown to extensions, page or not
             // The tab just left is the tab just looked at. Whether a tab has
             // gone unwatched long enough to sleep is counted from here, not
             // from when it was first picked.

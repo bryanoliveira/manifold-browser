@@ -2,26 +2,36 @@ import AppKit
 import Combine
 import WebKit
 
-// Manifold: extensions see every space of a window, as Zen's do.
+// Manifold: extensions see the pages that are open, in every space of a
+// window.
 //
-// Upstream shows an extension the row of the space on screen and nothing
-// else. Switching spaces swaps that row for another, so each extension was
-// told that every tab of the space left had closed and every tab of the space
-// entered had opened. With 10 extensions and a space of 1,700 tabs, one switch
-// sent about 17,000 events into the extensions' workers. Each event also has
-// the shim ask the browser for the tab's group, so the window stood still for
-// seconds (`Tests/extension_spaces.py --measure`).
+// Upstream shows an extension the whole row of the space on screen, asleep
+// tabs too. Two costs grew with that row.
+// - Switching spaces swaps the row, so each extension was told that every tab
+//   of the space left had closed and every tab of the space entered had
+//   opened. With 10 extensions and a space of 1,700 tabs, one switch sent
+//   about 17,000 events and held the window for 8 to 14 seconds
+//   (`Tests/extension_spaces.py --measure`).
+// - Each time an extension asks for tabs (tabs.query), WebKit checks every
+//   tab of the window, and for each one asks for the window's whole list
+//   again to find the active tab. The cost grows with the square of the row:
+//   with 1,700 tabs and 10 extensions that ask on each page load, the window
+//   stood still for seconds at every load.
 //
-// In Zen a workspace is a set of tabs of one window, shown or hidden. A switch
-// closes and opens nothing, so an extension hears only that another tab is
-// active. Here likewise: a window's tabs, to an extension, are the rows of all
-// its spaces. The spaces come in the order of the strip, each row in its own
-// order, and each tab once (a pin several spaces share is where it first
-// shows). A space switch changes no tab's window or index.
+// So the tabs an extension sees are the ones holding a page, the pins outside
+// folders, and the one on screen, page or not, from every space of the
+// window: in a space you use, a few dozen at most. A pin in a folder, which
+// can be one of hundreds (GroupsAsFolders.swift), is shown while it holds a
+// page, as any tab. A switch closes and opens nothing for them, as in
+// Zen, where a workspace is shown or hidden: they hear only that another tab
+// is active. A tab that sleeps is closed for them, and opened again when it
+// wakes; it keeps its id. An extension asking for every tab doesn't see the
+// sleeping ones, where Chrome lists them as discarded: a tab manager would
+// miss them, which nothing else needs. Their pages hold nothing to run in.
 //
-// A tab of a space not on screen may have no page loaded: it gives its
-// address and title, as an asleep tab on screen does. What an extension does
-// to one:
+// The spaces come in the order of the strip, each row in its own order, and
+// each tab once (a pin several spaces share is where it first shows). What
+// an extension does to a tab of a space not on screen:
 //   - made active (tabs.update, tabs.highlight): its space comes on screen
 //     with it in front (Browser.activateForExtension);
 //   - closed: it leaves its space's row, as a tab left alone too long does
@@ -31,11 +41,9 @@ import WebKit
 //     since each of those is the row on screen's own work. A tab of the space
 //     on screen moves only among that space's tabs.
 //
-// Firefox also tells an extension only what it listens for, and builds its
-// view of a tab only when asked. Here no tab is followed while no extension
-// is loaded: no record of the rows, no watch on any tab. The first one that
-// loads reads every window from WebKit's questions, and the record starts
-// from what it was told.
+// No tab is followed while no extension is loaded: no record of the rows, no
+// watch on any tab. The first one that loads reads every window from
+// WebKit's questions, and the record starts from what it was told.
 //
 // The setting `manifold.extensionSpaces`, on in Manifold (ManifoldDefaults),
 // off in a test run, read at launch.
@@ -146,14 +154,24 @@ enum ExtensionSpaces {
 
     private static func listing(_ spaces: [(space: UUID, tabs: [Tab])], in key: ObjectIdentifier) -> Listing {
         var list: [Tab] = []
+        let window = browsers[key]?.browser
+        let onScreen = window?.visibleTabIDs ?? []
         for (space, row) in spaces {
             for tab in row where homes[tab.id] == key && byID[tab.id] == nil {
                 byID[tab.id] = tab
                 spaceOf[tab.id] = space
-                if sees(tab) { list.append(tab) }
+                if sees(tab), shown(tab, onScreen: space == window?.spaceID && onScreen.contains(tab.id)) { list.append(tab) }
             }
         }
         return Listing(list)
+    }
+
+    /// Whether extensions are shown a tab: it holds a page, it is a pin
+    /// outside any folder (the few pages you keep at hand), or it is on
+    /// screen. A pin in a folder, which can be one of hundreds, is shown
+    /// while it holds a page, as any tab.
+    private static func shown(_ tab: Tab, onScreen: Bool) -> Bool {
+        tab.built != nil || onScreen || (tab.pin != nil && tab.pinFolder == nil)
     }
 
     /// A window's tabs as extensions see them. A window not yet among
@@ -186,6 +204,13 @@ enum ExtensionSpaces {
     static func tab(_ id: Tab.ID) -> Tab? {
         build()
         return byID[id]
+    }
+
+    /// Whether extensions are shown the tab now (see `shown`).
+    static func listed(_ tab: Tab) -> Bool {
+        build()
+        guard let key = homes[tab.id], let listing = listings[key] else { return false }
+        return listing.index(of: tab.id, privateToo: true) != nil
     }
 
     /// The space whose row holds the tab, in the window extensions see it in.
@@ -490,8 +515,8 @@ extension Extensions {
     func activatedInSpaces(from old: Tab.ID?, to new: Tab.ID?) {
         guard !contexts.isEmpty, let new else { return }
         if ExtensionSpaces.queued { refreshSpaces() }
-        guard let tab = ExtensionSpaces.tab(new), seen(tab) else { return }
-        let previous = old.flatMap(ExtensionSpaces.tab)
+        guard let tab = ExtensionSpaces.tab(new), seen(tab), ExtensionSpaces.listed(tab) else { return }
+        let previous = old.flatMap(ExtensionSpaces.tab).flatMap { ExtensionSpaces.listed($0) ? $0 : nil }
         for context in contexts.values where seen(tab, for: context) {
             let visiblePrevious = previous.flatMap { seen($0, for: context) ? adapter(for: $0) : nil }
             context.didActivateTab(adapter(for: tab), previousActiveTab: visiblePrevious)

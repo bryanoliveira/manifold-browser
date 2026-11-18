@@ -41,10 +41,9 @@ and how to bring in upstream's updates.
   `--groups` for the second, three runs of each). A Zen folder brought over folded stays folded.
 - **A big space costs only what changes.** Three costs grew with every tab in the space, whatever showed.
   - After every change of layout, AppKit works out which parts of the title bar the content covers. SwiftUI
-    answers by walking every view in the window. This was about half of the main thread's work on each frame.
-    The window is now unmovable while you use it, which skips the walk. It is movable again just over half a
-    second later (`QuietMargins.swift`). Moving the window by its strip works as before, as does Window › Move &
-    Resize.
+    answers by walking every view in the window. With 1,700 rows drawn this was about half of the main thread's
+    work. Keeping the window unmovable while in use skipped it, but with groups made folders (folded rows aren't
+    drawn) it saved nothing measurable, and it made scrolling a small space slightly worse. It was taken out.
   - The column asked for the tab in front, the pins and each group's tabs dozens of times a drawing. Each answer
     walked the whole row. They are now worked out once a change (`ColumnMemo.swift`).
   - The extensions' record of the row compared every tab with every other on each change. It looks them up in
@@ -61,18 +60,25 @@ and how to bring in upstream's updates.
 
   Hovering and scrolling cost the same as before. `Tests/many_tabs.py --groups` measures a made-up space of the
   same size.
-- **Extensions see every space's tabs, as in Zen.** To an extension, a window's tabs are the tabs of all its
-  spaces: the spaces in the order of the strip, each space's tabs in their order, a pin shared by several spaces
-  once. Switching spaces opens and closes nothing for extensions, and no tab changes its place. They hear only that
-  another tab is in front. Upstream shows them the space on screen alone, so a switch told every extension that each
-  tab of the space left had closed and each tab of the space entered had opened. With 10 extensions listening and a
-  space of 1,700 tabs, the window stood still for 8.4–13.9 seconds after each switch. It now answers again after
-  0.21–0.22 s, about what the switch costs with no extension at all (`Tests/extension_spaces.py --measure`: nine
-  switches before, in three launches, and six after, in two). A tab of another space that an extension makes active brings its
-  space on screen. One it closes leaves its space, and a pin there is put down. It can be reloaded or sent to an
-  address where it is. Moving, pinning and grouping it are refused, since only the row on screen does those. While
-  no extension is loaded nothing follows the tabs at all; the first one to load reads every space's tabs. Setting
-  `manifold.extensionSpaces`, on by default, read at launch (`ExtensionSpaces.swift`).
+- **Extensions see the open pages of every space.** To an extension, a window's tabs are the tabs holding a page,
+  the pins outside folders and the one on screen, from all its spaces: in the order of the strip, each space's tabs in their order. Upstream
+  shows them the whole space on screen, asleep tabs too, which cost twice over in a big space.
+  - A switch told every extension that each tab of the space left had closed and each tab of the space entered had
+    opened. With 10 extensions and a space of 1,700 tabs, the window stood still for 8.4–13.9 s after each switch.
+    Now a switch opens and closes nothing for them; they hear only that another tab is in front. Coming back into
+    that space answers again after 144–150 ms (`Tests/extension_spaces.py --measure`).
+  - Each time an extension asks for tabs, WebKit checks every tab of the window and, for each one, asks for the
+    window's whole list again: the cost grows with the square of the tabs. Shown every space's 1,700 tabs, 10
+    extensions that ask at each load held the window for 12–108 s over six clicks and three page loads in a small
+    space. Shown the open pages, the same takes 471–488 ms, as with upstream in a small space
+    (`Tests/extension_spaces.py --steady`).
+
+  A tab that sleeps is closed for extensions and opened again when it wakes, with its id. An extension asking for
+  every tab doesn't see the sleeping ones, which Chrome lists as discarded. A tab of another space that an
+  extension makes active brings its space on screen. One it closes leaves its space, and a pin there is put down.
+  Moving, pinning and grouping it are refused, since only the row on screen does those. While no extension is
+  loaded nothing follows the tabs at all. Setting `manifold.extensionSpaces`, on by default, read at launch
+  (`ExtensionSpaces.swift`).
 - **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
   Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
   can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
@@ -228,12 +234,9 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   through it; the row, its groups, its pairs and `activeID` say they changed in their `didSet`, as do a tab's `pin`,
   `listed` and `groupID` in `Tab.swift`; the column's loose tabs, its height and its animation's key in
   `Side.swift`. Its switch is the setting `manifold.columnMemo`;
-- for a window unmovable in use (`QuietMargins.swift`): the three places upstream sets `isMovable`, in `App.swift`
-  (`dress`) and `Stage.swift` (DragStrip's hover and drag), ask it instead. Its switch is the setting
-  `manifold.quietMargins`;
 - for the extensions' record of the row: `follow` in `Extensions.swift` looks tabs up in sets, always (no switch;
   it does the same as before);
-- for extensions seeing every space (`ExtensionSpaces.swift`): in `Extensions.swift`, `visibleTabs(of:for:)`,
+- for extensions seeing the open pages of every space (`ExtensionSpaces.swift`): in `Extensions.swift`, `visibleTabs(of:for:)`,
   `browser(of:)`, `indexInWindow` and the window's check for private tabs read its lists; `follow`, `activated` and
   `detach` hand over to it; `attach` tells it the windows changed; `load` and `revive` tell it before WebKit reads
   the windows, and `unload` when the last extension goes; `close` lets it close a tab of another space, and
@@ -241,7 +244,8 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   private. In `Browser.swift`, the row's and the parked rows' setters say they changed, and `activateForExtension`
   brings the tab's space first. In `ExtensionShims.swift`, `listedGroups` and a tab's group are every space's, and
   `tabs.move`, `tabs.group`, `tabs.ungroup` and `tabGroups.update` refuse another space's. `ForkBench.swift`
-  reports what is followed. Its switch is the setting `manifold.extensionSpaces`;
+  reports what is followed. In `Tab.swift`, `built`'s `didSet` says when a tab gains or loses its page, and in
+  `Browser.swift` so does `activeID`'s. Its switch is the setting `manifold.extensionSpaces`;
 - in the tests: `PROBE_ON=key,key` in `Tests/split_view.py` turns those settings on in any suite's world.
 - for tests that leave nothing behind (`TestWorldSweep.swift`): `Store.world` hands it the world a unit-test run
   lives in. When that world is named after the run's own process, its folder and settings file go when the run

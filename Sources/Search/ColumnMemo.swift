@@ -51,7 +51,6 @@ enum ColumnMemo {
     /// Something a kept answer is made of changed: every window's answers go.
     static func changed() {
         generation &+= 1
-        QuietMargins.used()  // the column is about to change
     }
 
     private static func entry(_ browser: Browser) -> Entry {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Extensions see every space of a window (ExtensionSpaces.swift), in a hidden
-probe.
+"""Extensions see the open pages of every space of a window
+(ExtensionSpaces.swift), in a hidden probe.
 
 Build first (`./build.sh`), then `python3 Tests/extension_spaces.py`. It runs
 a copy of build/Manifold.app under a bundle id of its own, hidden, in a world
@@ -17,11 +17,11 @@ changes only which tab is active. What is checked, with an extension that
 counts the tab and group events it hears:
 
 - before any extension is loaded the browser follows no tab at all;
-- the extension sees the tabs of both spaces, and a group of the space not on
-  screen;
+- the extension sees the open pages of both spaces, and a group of the space
+  not on screen; a tab never loaded isn't shown to it (WebKit's tabs.query
+  costs the square of the tabs it is shown);
 - a space switch sends no tab created or removed, and no group event; it
   activates a tab; every tab keeps its id, its index and its window;
-- a tab of the other space, never loaded, gives its address and title;
 - chrome.tabs.update({active: true}) on a tab of the other space goes to that
   space and selects it;
 - reloading a tab of the other space works;
@@ -36,6 +36,14 @@ in the first space (default 1700), a small second space, K extensions loaded
 onActivated. It comes back into the big space three times and prints the
 main thread's time for each. `--off` leaves the setting off (upstream's way);
 `--app` measures another build, for one from before the change.
+
+`python3 Tests/extension_spaces.py --steady [N] [--extensions K] [--off]`
+times what extensions cost while you use a small space, a space of N tabs
+waiting beside it: K extensions that ask for the active tab and for every
+tab at each tab update and activation, as many do. It picks six pages and
+loads three, three times, and prints the main thread's time. Shown every tab,
+WebKit's tabs.query costs the square of the tabs: 12 to 108 seconds here,
+against half a second shown the open pages.
 """
 import json
 import shutil
@@ -176,7 +184,8 @@ def checks():
 
         before = run(near, QUERY).get("ok") or []
         urls = [x["url"] for x in before]
-        t.ok("it sees the tabs of both spaces", all(by_url(before, "/" + n) for n in "abcd"), urls)
+        t.ok("it sees the open pages of both spaces", all(by_url(before, "/" + n) for n in "acd"), urls)
+        t.ok("…and not a tab never loaded", by_url(before, "/b") is None, urls)
         t.ok("one window, indexes 0 to n-1", len({x["windowId"] for x in before}) == 1
              and sorted(x["index"] for x in before) == list(range(len(before))), before)
         groups = run(near, "chrome.tabGroups.query({}).then((gs) => gs.map((g) => g.title))").get("ok")
@@ -196,9 +205,7 @@ def checks():
         active = [x["url"] for x in after if x["active"]]
         t.ok("the tab in front is the other space's", len(active) == 1 and not active[0].endswith(("/a", "/b")), active)
 
-        b = by_url(after, "/b")
-        t.ok("a tab of the other space, never loaded, has its address and title",
-             b is not None and b["title"] == "b", b)
+        t.ok("a tab never loaded is still not shown to it", by_url(after, "/b") is None, [x["url"] for x in after])
 
         a = by_url(after, "/a")
         # Asked from the other space's page, which is off screen once it works.
@@ -258,7 +265,7 @@ def measure(n, k, on, source):
     rows = []
     try:
         sv.setup(spaces=True, sidebar=True, **{"tabs.groups": True, "manifold.columnMemo": True,
-                                               "manifold.quietMargins": True, KEY: on})
+                                               KEY: on})
         world(n, 10)
         sv.launch()
         space(action="new", name="Small")
@@ -286,8 +293,54 @@ def measure(n, k, on, source):
     return rows
 
 
+ASKING = """
+const ask = () => { chrome.tabs.query({active: true, currentWindow: true}); chrome.tabs.query({}); };
+chrome.tabs.onUpdated.addListener(ask);
+chrome.tabs.onActivated.addListener(ask);
+"""
+
+
+def steady(n, k, on, source):
+    global BACKGROUND
+    BACKGROUND = ASKING
+    sv.APP = probe_copy(source)
+    rows = []
+    try:
+        sv.setup(spaces=True, sidebar=True, **{"tabs.groups": True, "manifold.columnMemo": True,
+                                               KEY: on})
+        world(n, 10)
+        sv.launch()
+        space(action="new", name="Small")
+        space(action="go", index=2); time.sleep(1)
+        pages = [sv.page(f"p{i}") for i in range(6)]
+        for i in range(k):
+            install(extension(f"Asker {i + 1}", work / f"asker{i + 1}"), f"Asker {i + 1}", within=60)
+        time.sleep(4)
+        for run in range(3):
+            sv.cmd({"do": "space", "action": "measure", "op": "idle"})
+            for p in pages:
+                sv.cmd({"do": "select", "id": p}); time.sleep(0.15)
+            for p in pages[:3]:
+                sv.cmd({"do": "go", "id": p, "url": f"{sv.BASE}/r{run}-{p}"}); time.sleep(0.3)
+            sv.cmd({"do": "extensions"})
+            time.sleep(1.5)
+            p = sv.cmd({"do": "space", "action": "measured"})["passes"]
+            rows.append((round(p.get("total", 0)), round(p.get("max", 0)), int(p.get("over16", 0))))
+    finally:
+        sv.finish()
+    return rows
+
+
 def main():
     args = sys.argv[1:]
+    if "--steady" in args:
+        number = lambda flag, default: int(args[args.index(flag) + 1]) if flag in args else default
+        n = next((int(a) for a in args if a.isdigit() and args[args.index(a) - 1] not in ("--extensions",)), 1700)
+        on = "--off" not in args
+        print(f"a small space beside {n} tabs, {number('--extensions', 10)} extensions asking, {KEY} {'on' if on else 'off'}")
+        for total, worst, over in steady(n, number("--extensions", 10), on, Path(sv.ROOT, "build", "Manifold.app")):
+            print(f"  six picks and three loads: main thread {total} ms, worst pass {worst} ms, {over} passes over 16 ms")
+        return 0
     if "--measure" not in args:
         t = checks()
         t.done()

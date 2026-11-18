@@ -1166,7 +1166,7 @@ struct ContentView: View {
         // tiling and the tools that arrange windows ask for a movable one
         // (#286) — and is made unmovable only while the pointer is over the
         // strip (see DragStrip).
-        QuietMargins.want(window, true)  // Manifold: unmovable in use too (QuietMargins.swift)
+        window.isMovable = true
 
         // The traffic lights set in from the corner and centred in the strip's
         // height, in both modes, without a toolbar's rounder corners — see

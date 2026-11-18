@@ -300,7 +300,10 @@ final class Tab: ObservableObject, Identifiable {
     /// The web view if there is one yet, for the callers that must not be
     /// the reason there is.
     private(set) var built: PageView? {
-        didSet { contentController = built?.configuration.userContentController }
+        didSet {
+            contentController = built?.configuration.userContentController
+            if (oldValue == nil) != (built == nil) { ExtensionSpaces.changed() }  // Manifold: extensions see tabs holding a page
+        }
     }
     /// The page's scripts and rules, kept from when it was built: a web
     /// view's `configuration` is a copy made afresh at every reading, which

@@ -57,9 +57,7 @@ enum ForkBench {
             // "open" (a new tab), "close" (a loose tab), "fold" (the group
             // named `name`, folded or opened), "scroll" (the column, down and
             // back), "hover" (the pointer down the rows), "switch" (to the
-            // space at `index`, from 1), "idle" (nothing). Scroll and hover
-            // count as use of the window, as their events would
-            // (QuietMargins.swift).
+            // space at `index`, from 1), "idle" (nothing).
             measuring?.stop()
             let clock = LoopClock()
             measuring = clock
@@ -82,14 +80,12 @@ enum ForkBench {
                     browser.toggleTabGroup(group.id)
                 }
             case "scroll":
-                QuietMargins.used()  // as the scroll's own events would
                 // The column scrolled down 30 steps of 40 points and back, one
                 // step a frame, as a trackpad does.
                 if let scroll = window(of: browser).flatMap(columnScroll) {
                     var step = 0
                     Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
                         MainActor.assumeIsolated {
-                            QuietMargins.used()
                             let clip = scroll.contentView
                             let y = clip.bounds.origin.y + (step < 30 ? 40 : -40)
                             clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
@@ -100,13 +96,11 @@ enum ForkBench {
                     }
                 }
             case "hover":
-                QuietMargins.used()  // as the pointer's own events would
                 // The pointer drawn down the rows on screen, one a frame.
                 let ids = browser.tabs.map(\.id).filter { Bench.hoverRows[$0] != nil }
                 var step = 0
                 Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
                     MainActor.assumeIsolated {
-                        QuietMargins.used()
                         if step > 0, step - 1 < ids.count { Bench.hoverRows[ids[step - 1]]?(false) }
                         if step < ids.count { Bench.hoverRows[ids[step]]?(true) } else { timer.invalidate() }
                         step += 1

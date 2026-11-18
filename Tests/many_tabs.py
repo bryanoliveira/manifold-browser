@@ -1,8 +1,8 @@
 """A space with very many tabs: what the column costs the main thread.
 
 Build first (`./build.sh`), then `python3 Tests/many_tabs.py [N ...] [--groups] [--upstream]`.
-`--upstream` leaves off the fork's fixes for long rows (ColumnMemo.swift,
-QuietMargins.swift), which are on otherwise, as the app ships them. For each
+`--upstream` leaves off the fork's fix for long rows (ColumnMemo.swift),
+which is on otherwise, as the app ships it. For each
 N (default 50 and 1700, the size of a space brought over from Zen with its
 pinned tabs as tabs), a hidden probe in a world of its own starts with N tabs
 asleep in its first space and a small second space, and is timed doing what a
@@ -55,7 +55,7 @@ def measure(op, **f):
 
 # The fork's fixes for long rows, which a test run leaves off: on here, as
 # the app ships them, unless --upstream.
-FIXES = ["manifold.columnMemo", "manifold.quietMargins"]
+FIXES = ["manifold.columnMemo"]
 
 
 def main():
