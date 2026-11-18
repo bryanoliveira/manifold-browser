@@ -29,7 +29,9 @@ enum Store {
         guard testing else { return nil }
         let asked = (ProcessInfo.processInfo.environment["SEARCH_PROBE"] ?? "").lowercased()
             .filter { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" }
-        return asked.isEmpty || asked == "1" || asked == "test" ? "test" : asked
+        let world = asked.isEmpty || asked == "1" || asked == "test" ? "test" : asked
+        TestWorldSweep.note(world)  // Manifold: a unit-test run's own folder goes when it ends
+        return world
     }()
 
     /// A test run there to be weighed and timed rather than driven

@@ -286,6 +286,9 @@ def stop(world, wipe=True):
         shutil.rmtree(f"{webkit}/WebExtensions/{store}000000000002", ignore_errors=True)
         shutil.rmtree(support(world), ignore_errors=True)
         subprocess.run(["defaults", "delete", f"io.szero.manifold.test.{world}"], capture_output=True, check=False)
+        # Manifold: the window's place, kept in the real app's settings (see split_view.wipe).
+        subprocess.run(["defaults", "delete", "io.szero.manifold", f"NSWindow Frame search ({world})"], capture_output=True, check=False)
+        Path(os.path.expanduser(f"~/Library/Preferences/io.szero.manifold.test.{world}.plist")).unlink(missing_ok=True)
 
 
 server = subprocess.Popen([str(ROOT / "bench-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

@@ -134,6 +134,12 @@ def wipe():
             continue
         subprocess.run(["rm", "-rf", path])
     subprocess.run(["rm", "-rf", SUPPORT]); subprocess.run(["defaults", "delete", SUITE], capture_output=True)
+    # Manifold: AppKit keeps a window's place in the app's own settings, the
+    # real browser's, under the world's name (Browsers.sceneID). Only this
+    # world's key goes.
+    subprocess.run(["defaults", "delete", "io.szero.manifold", f"NSWindow Frame search ({W})"], capture_output=True)
+    # And the world's settings file, which `defaults delete` leaves empty.
+    Path(f"{HOME}/Library/Preferences/{SUITE}.plist").unlink(missing_ok=True)
 def probe(pid):
     names = subprocess.run(["lsof", "-a", "-U", "-p", pid, "-Fn"], capture_output=True, text=True).stdout
     return any(n.startswith("n") and "/Manifold (" in n and n.endswith("/bench.sock") for n in names.splitlines())

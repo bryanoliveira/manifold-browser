@@ -200,6 +200,11 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
 - for the extensions' record of the row: `follow` in `Extensions.swift` looks tabs up in sets, always (no switch;
   it does the same as before);
 - in the tests: `PROBE_ON=key,key` in `Tests/split_view.py` turns those settings on in any suite's world.
+- for tests that leave nothing behind (`TestWorldSweep.swift`): `Store.world` hands it the world a unit-test run
+  lives in. When that world is named after the run's own process, its folder and settings file go when the run
+  ends, and each run clears the worlds of earlier runs whose process is gone. `wipe` in `Tests/split_view.py` and
+  the wipe in `Tests/bench_mcp.py` also remove the world's window place, which AppKit keeps in the real app's
+  settings (`NSWindow Frame search (<world>)`), and its emptied settings file;
 - for tabs holding no page: grey in `Icons.swift` (Mark), the row's dimming in `Side.swift`, and `Tab.pending`
   published so rows redraw;
 - for new tabs at the top: the row that makes them placed by the setting in `Side.swift`, under the line that keeps
