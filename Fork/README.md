@@ -22,7 +22,9 @@ and how to bring in upstream's updates.
   space's tabs belong to the space, so two windows showing a space show the same tabs, and each page is in memory
   once. The window in front holds a page live. Another window showing the same page draws a picture of it, four
   times a second, and takes the page itself, with no reload, when it comes to the front. Split View's pages do the
-  same. Opening, closing, moving and grouping tabs in one window happen in the other. Closing a window keeps its
+  same, the picture blurred and taken once by default, as in Arc, until you go to that window (Settings › Tabs ›
+  Keep it live in the other window brings back the live picture). Opening, closing, moving and grouping tabs in
+  one window happen in the other. Closing a window keeps its
   tabs with their space, as in Arc. A window that comes back to a space finds what was opened there meanwhile. Off,
   each window holds its own tabs, as in upstream.
 - **Pins at the top, the same in every space.** The squares at the top of the column are each profile's, as Arc's
@@ -33,6 +35,18 @@ and how to bring in upstream's updates.
   page pinned in several spaces kept once: an import from Zen or Arc gives every space its own copy of the
   favourites, and this merges them. On by default, in Settings › Spaces & Pins › Pins at the top, the same in every
   space; it needs Spaces on.
+- **A long row of tabs stays smooth.** Past 100 rows the column builds only the rows in sight, as Zen and Firefox
+  lay out only the tabs that show. With 1,700 tabs in one space, selecting a tab held the window for 370–460 ms
+  and now 24, coming back to the space 753 ms and now 48 (`Tests/many_tabs.py`, three runs of each). A Zen folder
+  brought over folded stays folded.
+- **Tabs holding no page are grey and faint**, so what costs nothing is seen to.
+- **New tabs at the top** of the tabs, under the pins, with the row that makes them there too (Settings › Tabs ›
+  New tab position: Top, the default).
+- **Pinning makes a row**: Pin Tab pins a row, Pin Tab as Square a square (the squares are each profile's).
+- **Folders anywhere among the pinned rows**, between single pins as in Zen and Arc: a folder's heading is
+  carried like a row, and a folder keeps its place when the pin it follows goes (`PinOrder.swift`).
+- **The column's mode by the traffic lights**: a button that goes from titles to icons only to hidden until the
+  edge; back, forward and reload at the column's far end, as in Arc and Zen.
 - **Spaces at the foot of the column, as in Arc and Zen.** Every space is an icon in a row under the tabs, and
   one click goes to it, whichever profile it is in. A right-click opens the space's menu. The row stands in for
   the single space button and the profile badge. A space's profile is chosen in its own menu, under Profile, as in
@@ -127,6 +141,16 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   `Closing.swift` keep awake and open a tab another window shows; `Extensions.swift` tells extensions of a tab in
   one window; its switch is in `SettingsIndex.swift` and `Settings.swift`. Every hook does nothing with the switch
   off;
+- for long rows (`LongLists.swift`): three stacks in `Side.swift` made lazy past 100 rows;
+- for tabs holding no page: grey in `Icons.swift` (Mark), the row's dimming in `Side.swift`, and `Tab.pending`
+  published so rows redraw;
+- for new tabs at the top: the row that makes them placed by the setting in `Side.swift`;
+- for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
+  `Shortcuts.swift`;
+- for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in
+  `PinFolders.swift`, `pinRowLines` and `movePin` in `BrowserPinFolders.swift`, and the heading carried in
+  `Side.swift`; Zen's folded state in `ImportArc.swift`, `ImportZen.swift` and `PinFolders.swift`;
+- for the column's mode (`SidebarModes.swift`): the top of the column in `Side.swift`;
 - for the row of spaces (`SpaceStrip.swift`): the foot of the column in `Side.swift` (the row in place of the
   space button and the badge, and the room it takes from pinned extensions), the space menu's Profile item in
   `Spaces.swift`, its switch in `SettingsIndex.swift` and `Settings.swift`, and one line in `Bench.swift` that

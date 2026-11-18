@@ -25,6 +25,9 @@ struct PinFolder: Codable, Equatable, Identifiable {
     /// The folder that holds this one; nil at the top of the rows.
     var parent: UUID? = nil
     var collapsed: Bool = false
+    /// Manifold: what it follows at its level, a pin's id or a folder's; nil,
+    /// first, as upstream draws every folder (PinOrder.swift).
+    var after: UUID? = nil
     /// A live folder's feed. Left out of the file for any other folder; a
     /// version that doesn't know it reads a live folder as an empty one.
     var feed: URL? = nil
@@ -189,7 +192,15 @@ enum PinTree {
         let home = { (folder: UUID?) -> UUID? in folder.flatMap { ids.contains($0) ? $0 : nil } }
         var out: [Line] = []
         func walk(_ parent: UUID?, depth: Int, folded: Bool) {
-            for folder in folders where folder.parent == parent {
+            // Manifold: the level's folders among its pins, where each says
+            // it goes (PinOrder.swift); upstream drew the folders first.
+            let level = folders.filter { $0.parent == parent }
+            let levelPins = pins.filter { home($0.folder) == parent }.map(\.id)
+            for sibling in PinOrder.interleave(pins: levelPins, folders: level) {
+                guard case .folder(let id) = sibling, let folder = level.first(where: { $0.id == id }) else {
+                    if !folded || sibling.id == showing { out.append(.pin(sibling.id, depth: depth)) }
+                    continue
+                }
                 if !folded { out.append(.folder(folder, depth: depth)) }
                 if folder.isLive {
                     if !folded && !folder.collapsed {
@@ -198,9 +209,6 @@ enum PinTree {
                     continue
                 }
                 walk(folder.id, depth: depth + 1, folded: folded || folder.collapsed)
-            }
-            for pin in pins where home(pin.folder) == parent && (!folded || pin.id == showing) {
-                out.append(.pin(pin.id, depth: depth))
             }
         }
         walk(nil, depth: 0, folded: false)

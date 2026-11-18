@@ -46,14 +46,21 @@ extension Browser {
 
     /// The pinned rows as drawn, folders and all.
     func pinRowLines() -> [PinRowLine] {
-        Browser.pinRowLines(listedPins, folders: pinFolders, showing: activeID)
+        // Manifold: a folder whose anchor went keeps its place (PinOrder.swift).
+        let rows = listedPins
+        let space = spaceID
+        let folders = PinOrder.repaired(pinFolders, pins: rows.map { ($0.pinID ?? $0.id, $0.everywhere ? nil : $0.pinFolder) },
+                                        space: space) { [weak self] in PinFolders.set(space, $0, from: self) }
+        return Browser.pinRowLines(rows, folders: folders, showing: activeID)
     }
 
     /// `showing`: the tab in front, drawn even inside a folded folder.
     static func pinRowLines(_ rows: [Tab], folders: [PinFolder], showing: Tab.ID?) -> [PinRowLine] {
-        let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return PinTree.lines(pins: rows.map { ($0.id, $0.everywhere ? nil : $0.pinFolder) },
-                             folders: folders, showing: showing)
+        // Manifold: pins by their own ids, which folders follow (PinOrder.swift).
+        let byID = Dictionary(rows.map { ($0.pinID ?? $0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let shown = showing.flatMap { id in rows.first { $0.id == id }.map { $0.pinID ?? $0.id } } ?? showing
+        return PinTree.lines(pins: rows.map { ($0.pinID ?? $0.id, $0.everywhere ? nil : $0.pinFolder) },
+                             folders: folders, showing: shown)
             .compactMap { line -> PinRowLine? in
                 switch line {
                 case .folder(let folder, let depth): return .folder(folder, depth: depth)
@@ -182,6 +189,7 @@ extension Browser {
         row.remove(at: here)
         if let anchor, anchor != tab.id, let at = row.firstIndex(where: { $0.id == anchor }) {
             row.insert(tab, at: after ? at + 1 : at)
+            if after { pinFollows(tab, after: anchor) }  // Manifold: PinOrder.swift
         } else {
             let end = (row.lastIndex { $0.pin != nil && $0.listed && !$0.shy }).map { $0 + 1 }
                 ?? row.firstIndex { $0.pin == nil || $0.shy } ?? row.count

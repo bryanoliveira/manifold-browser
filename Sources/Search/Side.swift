@@ -723,6 +723,11 @@ struct SideBar: View {
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("listed")) }) { [pinLineFrames] in
                             pinLineFrames.rects[folder.id] = $0
                         }
+                        // Manifold: carried among the rows, between single pins
+                        // too (PinOrder.swift).
+                        .modifier(Carried(index: index, steps: lineSteps, vertical: true, space: "listed",
+                                          cross: { headingCross(folder, $0) },
+                                          land: { headingLand(folder, $0) }) { _ in })
                 case .item(let item, _, let depth):
                     // A live folder's post: opened, never carried.
                     FeedItemRow(browser: browser, prefs: prefs, item: item, depth: depth, compact: icons)
@@ -801,6 +806,23 @@ struct SideBar: View {
         if land(tab, point) { return true }
         guard point != nil, let place else { return false }
         withAnimation(Motion.settle) { browser.movePin(tab, to: place) }
+        return true
+    }
+
+    /// Manifold: a folder's heading carried among the pinned rows: the place
+    /// it would go, unless that is inside itself (PinOrder.swift).
+    private func headingCross(_ folder: PinFolder, _ point: CGPoint) -> Bool {
+        let place = folderPlace(for: folder.id, y: point.y)
+            .flatMap { PinTree.canMove(folder.id, into: $0.folder, in: browser.pinFolders) ? $0 : nil }
+        showFolderDrop(place)
+        return false
+    }
+
+    private func headingLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
+        let place = folderDrop
+        showFolderDrop(nil)
+        guard point != nil, let place else { return false }
+        withAnimation(Motion.settle) { browser.placePinFolder(folder.id, at: place) }
         return true
     }
 
