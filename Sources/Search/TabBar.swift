@@ -1556,10 +1556,10 @@ struct TabMenu: View {
         }
         let rows = browser.prefs.showsPinRows
         if tab.pin == nil {
-            Button("Pin") { browser.pin(tab) }
+            Button("Pin") { browser.pin(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }  // Manifold: a row
                 .disabled(!tab.isWeb || tab.shy)
             if rows {
-                Button("Pin as Row") { browser.pin(tab, listed: true) }
+                Button("Pin as Square") { browser.pin(tab, listed: !ManifoldDefaults.pinsRows(browser.prefs)) }
                     .disabled(!tab.isWeb || tab.shy)
             }
         } else {

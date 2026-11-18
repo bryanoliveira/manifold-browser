@@ -1074,8 +1074,11 @@ struct SideBar: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             listed
+            // Manifold: the row that makes a tab is where its tab goes (Settings ›
+            // Tabs › New tab position): above the tabs with Top.
+            if prefs.newTabPlace == .top { newTab }
             loose
-            newTab
+            if prefs.newTabPlace != .top { newTab }
         }
     }
 
@@ -1405,7 +1408,9 @@ private struct SideRow: View, Equatable {
     /// pin put down is, so the minus is seen to have done something.
     /// Read from the tab here, not when the column made the row: the column
     /// isn't drawn again when one of its tabs lets its page go.
-    private var putAway: Bool { grouped && tab.asleep && !live }
+    /// Manifold: any tab holding no page, grouped or not, so a tab that costs
+    /// nothing is seen to (grey and faint, as Mark draws it).
+    private var putAway: Bool { tab.asleep && !live }
 
     var body: some View {
         let _ = Bench.count("row")

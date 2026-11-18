@@ -261,11 +261,14 @@ struct Command: Identifiable {
         // square, and so is the row's.
         Command("tabs.pin", "Pin Tab", .tabs, nil) { browser in
             guard let tab = browser.active else { return }
-            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab) }
+            // Manifold: a row, with the rows on; a square is Pin Tab as Square.
+            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }
         },
-        Command("tabs.pinRow", "Pin Tab as Row", .tabs, nil) { browser in
+        Command("tabs.pinRow", "Pin Tab as Square", .tabs, nil) { browser in
             guard let tab = browser.active else { return }
-            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab, listed: browser.prefs.showsPinRows) }
+            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb {
+                browser.pin(tab, listed: browser.prefs.showsPinRows && !ManifoldDefaults.pinsRows(browser.prefs))
+            }
         },
         Command("tabs.rename", "Rename Tab", .tabs, nil) { browser in
             if let tab = browser.active { browser.beginTabRename(tab) }

@@ -35,8 +35,11 @@ enum ManifoldDefaults {
         "sidebar.player": true,
         "sidebar.width": 273.5,
         "spaces": true,
-        // Tabs: the title on the tab you're on; links opened in front beside
-        // their page; ⌘T at the end; reading time shown.
+        // Tabs: new ones at the top of the tabs, under the pins, the row
+        // that makes them there too; the title on the tab you're on; links
+        // opened in front beside their page; a new tab left when the last
+        // one closes; reading time shown.
+        "tabs.newPlace": "top",
         "tabs.address": false,
         "tabs.frontBeside": true,
         "tabs.newAfterLast": true,
@@ -49,6 +52,14 @@ enum ManifoldDefaults {
 
     /// Pins drawn as their sites' icons, not letters (Preferences.glyph).
     static var glyph: Glyph? { Store.testing ? nil : .icons }
+
+    /// Whether Pin Tab makes a row, and Pin Tab as Square a square: while the
+    /// pinned rows show, as in Arc and Zen, where the squares are the
+    /// profile's favourites (SharedPins.swift). Upstream's way round, a square
+    /// first, in a test run, which upstream's tests check.
+    @MainActor static func pinsRows(_ prefs: Preferences, testing: Bool = Store.testing) -> Bool {
+        prefs.showsPinRows && !testing
+    }
 
     /// Store.settings, as it is made for the app.
     static func register(on store: UserDefaults) {

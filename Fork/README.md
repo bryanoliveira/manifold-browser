@@ -44,7 +44,8 @@ and how to bring in upstream's updates.
 - **Manifold's own defaults.** Where this fork's owner sets things differently from upstream, those are the
   defaults: Spaces on, with every profile's spaces in one window; pinned rows under the icons, and pins drawn as
   their sites' icons; downloads in a popover; links from other apps in a small window; the title on the tab you're
-  on rather than its address; links opened in front beside their page; ⌘T's tab at the end; reading time shown;
+  on rather than its address; new tabs at the top of the tabs, with the row that makes them; links opened in front
+  beside their page; a new tab left when the last one closes; reading time shown;
   reading mode following light and dark; what plays in another tab at the column's foot; lighter motion; passwords
   left to the keychain; the column 273.5 points wide. `ManifoldDefaults.swift` lists them. They are registered
   with macOS, never written, so a setting changed in Settings keeps its choice, and a test run keeps upstream's.

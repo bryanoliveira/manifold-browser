@@ -8,7 +8,8 @@ final class ManifoldDefaultsTests: XCTestCase {
         let values = ManifoldDefaults.values
         XCTAssertNotNil((values["downloads.open"] as? String).flatMap(DownloadsOpening.init(rawValue:)))
         XCTAssertNotNil(values["sidebar.width"] as? Double)
-        for key in values.keys where !["downloads.open", "sidebar.width"].contains(key) {
+        XCTAssertNotNil((values["tabs.newPlace"] as? String).flatMap(NewTabPlace.init(rawValue:)))
+        for key in values.keys where !["downloads.open", "sidebar.width", "tabs.newPlace"].contains(key) {
             XCTAssertNotNil(values[key] as? Bool, key)
         }
     }
@@ -28,5 +29,20 @@ final class ManifoldDefaultsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: "tabs.address") as? Bool, false)
         store.set(false, forKey: "pins.list")
         XCTAssertFalse(store.bool(forKey: "pins.list"))
+    }
+}
+
+/// Pin Tab makes a row while the pinned rows show, outside a test run.
+@MainActor
+final class ManifoldPinRowsTests: XCTestCase {
+    func testPinTabMakesARowWithTheRowsOn() {
+        let prefs = Shared.prefs
+        let was = prefs.listsPins
+        defer { prefs.listsPins = was }
+        prefs.listsPins = true
+        XCTAssertEqual(ManifoldDefaults.pinsRows(prefs, testing: false), prefs.showsPinRows)
+        XCTAssertFalse(ManifoldDefaults.pinsRows(prefs, testing: true), "upstream's way round in a test run")
+        prefs.listsPins = false
+        XCTAssertFalse(ManifoldDefaults.pinsRows(prefs, testing: false), "every pin a square with the rows off")
     }
 }

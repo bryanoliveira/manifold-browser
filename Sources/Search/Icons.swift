@@ -746,6 +746,8 @@ struct Mark: View {
             }
         }
         .opacity(dim ? 0.45 : 1)
+        // Manifold: a tab holding no page is grey as well as faint.
+        .saturation(dim ? 0 : 1)
         .transition(.opacity)
         .animation(Motion.quick, value: icon == nil)
     }
