@@ -59,6 +59,11 @@ and how to bring in upstream's updates.
   carried like a row, and a folder keeps its place when the pin it follows goes (`PinOrder.swift`).
 - **The column's mode by the traffic lights**: a button that goes from titles to icons only to hidden until the
   edge; back, forward and reload at the column's far end, as in Arc and Zen.
+- **Full screen stays full screen across profiles.** With profiles in one window, choosing a space of another
+  profile brings that profile's window over this one. In full screen upstream took this window out of full screen
+  and put the other into it, so the screen went to the desktop and back. Here the full-screen window stays and
+  shows the other profile's browser instead, and the window out of sight takes the browser that was on screen.
+  Nothing reloads. Out of full screen nothing changes (`FullScreenProfiles.swift`, `Tests/fullscreen_profiles.py`).
 - **Spaces at the foot of the column, as in Arc and Zen.** Every space is an icon in a row under the tabs, and
   one click goes to it, whichever profile it is in. A right-click opens the space's menu. The row stands in for
   the single space button and the profile badge. A space's profile is chosen in its own menu, under Profile, as in
@@ -163,6 +168,8 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
 - for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;
+- for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
+  `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the items of the tab menu in `TabBar.swift` (`TabMenu`) call
   `…Picked` instead of the one-tab call, as do the pin items in `App.swift` and `Shortcuts.swift`, and the column's
   `land` and `folderLand` in `Side.swift`;

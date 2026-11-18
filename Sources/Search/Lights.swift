@@ -21,6 +21,10 @@ final class Lights: NSObject {
 
     private static var kept: [ObjectIdentifier: Lights] = [:]
 
+    /// Manifold: a window now around another browser (FullScreenProfiles),
+    /// looked after again by that one's view.
+    static func forget(_ window: NSWindow) { kept[ObjectIdentifier(window)] = nil }
+
     /// Starts looking after a window's lights, once. `moved` hears each time
     /// they have been put in place. Neither may hold the window: it is
     /// handed to `centreX`, so that a window closed for good is freed.

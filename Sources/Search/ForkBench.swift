@@ -110,6 +110,27 @@ enum ForkBench {
             default: return ["error": "no such op"]
             }
             return ["title": browser.pickedTitle("Pin", "Pin", with: tab)]
+        case "fullscreen":
+            // Full screen as the profile switch sees it (FullScreenProfiles),
+            // with `on`; and, either way, the window each browser is in.
+            if let on = request["on"] as? Bool { FullScreenProfiles.pretend = on }
+            let id = { (window: NSWindow?) -> String in window.map { String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "" }
+            return ["pretend": FullScreenProfiles.pretend, "windows": Browsers.all.enumerated().map { n, other -> [String: Any] in
+                [
+                    "n": n + 1,
+                    "profile": Profiles.shared.profile(other.profileID).name,
+                    "window": id(other.window),
+                    "scene": other.inScene,
+                    "tucked": other.tucked,
+                    "front": other === Browsers.front,
+                    "inWindowMenu": !(other.window?.isExcludedFromWindowsMenu ?? true),
+                    // The window its page on show is drawn in, and the window
+                    // its own view is in: both its window once it has moved.
+                    "page": id(other.active?.built?.window),
+                    "view": id(other.window.flatMap { window in hosts(other, in: window.contentView) ? window : nil }),
+                    "tabs": other.tabs.map { $0.address?.absoluteString ?? "" },
+                ]
+            }]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]
@@ -123,6 +144,13 @@ enum ForkBench {
         default:
             return nil
         }
+    }
+
+    /// Whether the view holds `browser`'s page on show: its ContentView's
+    /// stage is in this view.
+    private static func hosts(_ browser: Browser, in view: NSView?) -> Bool {
+        guard let view, let page = browser.active?.built else { return false }
+        return page.isDescendant(of: view)
     }
 
     private static func pictureCount(in view: NSView?) -> Int {

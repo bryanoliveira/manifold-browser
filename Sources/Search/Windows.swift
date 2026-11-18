@@ -69,7 +69,7 @@ final class Front: ObservableObject {
 @MainActor
 final class SceneSlot: ObservableObject {
     static let shared = SceneSlot()
-    @Published private(set) var browser: Browser
+    @Published var browser: Browser  // Manifold: set by FullScreenProfiles too
 
     private init() {
         let browser = Browser()
@@ -94,7 +94,7 @@ enum Browsers {
     private(set) static var all: [Browser] = []
     /// The window around each browser that isn't the scene's: kept, since
     /// AppKit only lends it.
-    private static var frames: [ObjectIdentifier: NSWindow] = [:]
+    static var frames: [ObjectIdentifier: NSWindow] = [:]  // Manifold: FullScreenProfiles trades them
     /// Windows closed while others were open, newest last, for ⇧⌘T.
     private(set) static var closed: [(record: WindowRecord, at: Date)] = []
 
