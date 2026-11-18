@@ -577,6 +577,9 @@ struct SettingsPanel: View {
             Switch(on: Binding(get: { Store.settings.bool(forKey: NewTabRow.key) },
                                set: { Store.settings.set($0, forKey: NewTabRow.key); prefs.objectWillChange.send() }))
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
+        case GroupsAsFolders.key, FolderPinSleep.key:  // Manifold
+            Switch(on: Binding(get: { Store.settings.bool(forKey: id) },
+                               set: { Store.settings.set($0, forKey: id); prefs.objectWillChange.send() }))
         case CloseToNewTab.key:  // Manifold
             Switch(on: Binding(get: { Store.settings.bool(forKey: CloseToNewTab.key) },
                                set: { Store.settings.set($0, forKey: CloseToNewTab.key); prefs.objectWillChange.send() }))

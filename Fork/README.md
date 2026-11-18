@@ -88,6 +88,13 @@ and how to bring in upstream's updates.
   carried. A page opened from it gets its own row, first under it. ⌘W on it with no other tab beside it leaves it
   there, where upstream closed the window (Settings › Tabs › The New Tab row is the new tab, on by default;
   `NewTabRow.swift`, `Tests/new_tab_row.py`).
+- **Tab groups are folders**, as in Arc and Zen. Upstream has groups of ordinary tabs and folders of pinned rows. A
+  folder does all a group does, so groups are off, and a space's groups become folders of pinned rows the first time
+  the space is on screen: same name, same order, folded if the group was. Nothing is closed or loaded (Settings ›
+  Tabs › Tab groups become folders, on by default; `GroupsAsFolders.swift`, `Tests/groups_as_folders.py`).
+- **Pinned rows in folders sleep** like other tabs, after the same wait. Upstream keeps every pin awake in the space
+  on screen; a folder can hold hundreds of rows that were grouped tabs. Squares and rows outside folders stay awake
+  (Settings › Tabs › Pinned rows in folders sleep, on by default; `FolderPinSleep.swift`).
 - **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
   it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
   upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
@@ -254,6 +261,11 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   empty tab out of the rows and counts moves among all the tabs, `SideRow.closable` leaves out the cross, the
   button calls `newTab`; one line at the start of `Browser.close`; the setting in `SettingsIndex.swift` and
   `Settings.swift`;
+- for groups as folders (`GroupsAsFolders.swift`): `Prefs.usesTabGroups` starts from its setting in `Prefs.swift`;
+  `tabGroups`' `didSet` in `Browser.swift` calls it; the groups note's detail and its entry in `SettingsIndex.swift`,
+  its switch in `Settings.swift`;
+- for rows in folders sleeping (`FolderPinSleep.swift`): one condition in `awake(because:)` in `Sleep.swift`; its
+  entry and switch beside the one above;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
 - for the tinted greys (`TintedGreys.swift`): `SideBar.greys` in `Side.swift`, and 6 points under the top row;

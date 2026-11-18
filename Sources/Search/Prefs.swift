@@ -784,7 +784,7 @@ final class Preferences: ObservableObject {
     /// Always on since the Settings rework (Drice, 24 Oct 2026): it only
     /// adds a command, so there is no switch. Still a property, for the
     /// code that asks and the tests that turn it off; never written.
-    @Published var usesTabGroups = true
+    @Published var usesTabGroups = !GroupsAsFolders.on  // Manifold: groups are folders (GroupsAsFolders.swift)
     /// Arc's three tiers in the sidebar: the squares, pins kept as rows
     /// under them, and a line with Clear above the tabs that come and go
     /// (see Tab.listed). Off unless asked for.

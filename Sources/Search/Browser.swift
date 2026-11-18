@@ -61,7 +61,7 @@ final class Browser: NSObject, ObservableObject {
         didSet { ColumnMemo.changed(); if peekTab != nil { followPeek() }; SharedPages.rowChanged(self) }
     }
     /// Named tab sections in the current space, in display order.
-    @Published var tabGroups: [TabGroup] = [] { didSet { ColumnMemo.changed(); SharedPages.rowChanged(self) } }  // Manifold
+    @Published var tabGroups: [TabGroup] = [] { didSet { ColumnMemo.changed(); SharedPages.rowChanged(self); GroupsAsFolders.changed(self) } }  // Manifold
     @Published var editingGroupID: UUID?
     /// The tab on screen before the last change, and when it changed: a tab
     /// in the column opens as the button goes down (#625), so a tab carried

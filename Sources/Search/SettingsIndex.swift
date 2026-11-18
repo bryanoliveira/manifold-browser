@@ -234,6 +234,14 @@ enum SettingsIndex {
         .init(id: "tabs.newAfterLast", group: "newtabs", icon: "plus.rectangle.on.rectangle",
               title: "Leave a new tab when the last tab closes", detail: "Otherwise you land on a pinned tab",
               keys: ["tabs.newAfterLast"], words: ["last tab"]),
+        // Manifold (GroupsAsFolders.swift, FolderPinSleep.swift).
+        .init(id: GroupsAsFolders.key, group: "newtabs", icon: "folder",
+              title: "Tab groups become folders", detail: "Folders of pinned rows, as in Arc and Zen. Takes effect at the next launch",
+              more: "A space's groups become folders the first time it is on screen: same name, same order, folded if the group was. Nothing is closed or loaded. Turned off, groups come back and the folders made stay folders.",
+              keys: [GroupsAsFolders.key], words: ["groups", "folders", "tab groups", "arc", "zen"]),
+        .init(id: FolderPinSleep.key, group: "newtabs", icon: "moon.zzz",
+              title: "Pinned rows in folders sleep", detail: "Like other tabs, after the same wait. Other pins stay awake",
+              keys: [FolderPinSleep.key], words: ["sleep", "folders", "pinned", "memory"]),
         // Manifold (CloseToNewTab.swift).
         .init(id: CloseToNewTab.key, group: "newtabs", icon: "plus.square.dashed",
               title: "Closing a tab with nothing to go back to opens a new tab", detail: "Otherwise you land on the tab beside it",
@@ -522,7 +530,7 @@ enum SettingsIndex {
               title: "Split View", detail: "Always there: ⌥-click a tab, drag a tab onto a page, or press ⌥⌘N",
               keys: ["splitView"], words: ["split", "side by side"], kind: .note, findOnly: true),
         .init(id: "note.groups", group: "newtabs", icon: "folder",
-              title: "Tab groups", detail: "Always there: right-click a tab › Add to New Group",
+              title: "Tab groups", detail: GroupsAsFolders.on ? "Off: tab groups become folders of pinned rows" : "Always there: right-click a tab › Add to New Group",  // Manifold
               keys: ["tabs.groups"], words: ["groups", "folders"], kind: .note, findOnly: true),
         .init(id: "note.panel", group: "links", icon: "sidebar.right",
               title: "Websites in the side panel", detail: "Always there: View › Side Panel, or right-click a tab",

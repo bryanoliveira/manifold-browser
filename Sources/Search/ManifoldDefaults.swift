@@ -55,6 +55,10 @@ enum ManifoldDefaults {
         // Closing a tab with nothing to go back to opens a new tab
         // (CloseToNewTab.swift).
         "manifold.closeToNewTab": true,
+        // Tab groups are folders of pinned rows (GroupsAsFolders.swift), and
+        // rows in folders sleep like other tabs (FolderPinSleep.swift).
+        "manifold.groupsAreFolders": true,
+        "manifold.folderPinsSleep": true,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
         // Extensions see every space's tabs (ExtensionSpaces.swift).
