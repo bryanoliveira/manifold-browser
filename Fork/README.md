@@ -123,6 +123,16 @@ and how to bring in upstream's updates.
   ("Search Tabs…", "Search with Google") keeps its word, and so do the parts that check upstream's own signed
   files. The rename is not a hand edit: `Fork/rebrand.py` holds it as rules (see "Keeping up with upstream").
   `Fork/migrate-from-search.sh` copies a Search's data, settings, sign-ins and cookies to Manifold's places, once.
+- **Where each extension runs.** As Chrome's "Site access" and Safari's per-website permissions. In Settings ›
+  Extensions, the arrow beside an extension (or Site Access… in its … menu) unfolds three choices. On all sites runs
+  it everywhere its manifest asks, as before, and is the default. On specific sites runs it only on the sites you
+  list; youtube.com covers its subdomains too. A listed site the extension never asked for is marked, since it can't
+  run there. When you click it runs it on a page only after you click its button there, for that tab until it goes to
+  another site; sites you list still run without a click. A list of sites it never runs on beats all three. A
+  right-click on its toolbar button offers Allow on and Don't Allow on the site in front, which reloads the page, and
+  Site Access…. Open pages keep what a script already did until they reload, and the panel offers to reload the ones
+  a change applies to. Saved per extension under `manifold.extensionSites.<id>`, kept across updates and reloads,
+  forgotten when the extension is removed. `Tests/extension_sites.py` checks every choice on two hosts.
 - **Handoff from Safari on iPhone and iPad.** A page open in Safari on your iPhone shows at the end of the Mac's
   Dock under Manifold, when Manifold is the Mac's default browser, and a click opens it here as a link from another
   app would. Both devices need the same Apple Account, Bluetooth and Wi-Fi on, and Handoff allowed (Mac: System
@@ -235,6 +245,11 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   `PinFolders.swift`, `pinRowLines` and `movePin` in `BrowserPinFolders.swift`, and the heading carried in
   `Side.swift`; Zen's folded state in `ImportArc.swift`, `ImportZen.swift` and `PinFolders.swift`;
 - for the column's mode (`SidebarModes.swift`): the top of the column in `Side.swift`;
+- for where each extension runs (`ExtensionSites.swift`): in `Extensions.swift`, one line in `grantSites` that grants
+  only the sites you allow, a `defer` at the top of `fence` that lays the never-list down after every grant, one line
+  in `remove`, and one line in the toolbar button's menu (`ExtensionActions`); in `ExtensionsUI.swift`, the panel
+  under each extension's line, its arrow, a Site Access… item and the summary in its detail; a find-only entry and
+  its group in `SettingsIndex.swift`; test actions in `ForkBench.swift`;
 - for the row of spaces (`SpaceStrip.swift`): the foot of the column in `Side.swift` (the row in place of the
   space button and the badge, and the room it takes from pinned extensions), the space menu's Profile item in
   `Spaces.swift`, its switch in `SettingsIndex.swift` and `Settings.swift`, and one line in `Bench.swift` that
@@ -255,7 +270,7 @@ python3 Fork/rebrand.py apply         # renames what upstream added
 git status                            # what is left is a real conflict: fix it by hand
 swift build && swift test && ./build.sh \
   && python3 Tests/space_strip.py && python3 Tests/shared_pages.py && python3 Tests/shared_pins.py \
-  && python3 Tests/zen_spaces.py
+  && python3 Tests/zen_spaces.py && python3 Tests/extension_sites.py
 git commit
 ```
 
@@ -287,6 +302,9 @@ Desktop & Dock › Default web browser.
 - One page in every window takes effect at the next launch, both when turned on and off.
 - A click on a page's picture brings its window to the front. The page takes the click after that.
 - A picture is redrawn four times a second, so a video seen in it moves in steps.
+- An extension set to run when you click it gets WebKit's activeTab permission for as long as that is chosen, even
+  when its manifest didn't ask for it, because WebKit only grants a clicked page to an extension holding it. A site
+  given at run time through permissions.request is kept with On all sites and taken back by the other two choices.
 - Handoff from the iPhone was built from Apple's documentation and checked as far as the app's own side goes. It
   has not been tried with a real iPhone yet.
 

@@ -81,6 +81,7 @@ struct ExtensionsPage: View {
                         ForEach(Array(extensions.installed.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Rule() }
                             Row(item: item, extensions: extensions)
+                            ExtensionSitesPanel(item: item, extensions: extensions)  // Manifold
                         }
                     }
                     Text("Each extension stays out of private tabs until you allow it in its … menu. One you allow can tell which tabs are private, but may still keep what you visit in them.")
@@ -157,6 +158,7 @@ struct ExtensionsPage: View {
                         .help(item.source ?? "")
                 }
                 Spacer(minLength: 8)
+                ExtensionSitesDisclosure(id: item.id, name: item.name)  // Manifold
                 // Five pills don't fit beside the name in a settings page's
                 // width, and wrapped a letter at a time when they tried. One
                 // menu holds them all, there without hovering to find it.
@@ -198,6 +200,7 @@ struct ExtensionsPage: View {
             if item.source != nil || !item.fromStore {
                 Button("Reload") { extensions.reload(item.id) }
             }
+            Button("Site Access…") { ExtensionSites.shared.open = item.id }  // Manifold
             if let context {
                 Divider()
                 if (context.webExtension.manifest["incognito"] as? String) == "not_allowed" {
@@ -228,6 +231,7 @@ struct ExtensionsPage: View {
                 parts.append("shows in new tabs")
             }
             if context?.hasAccessToPrivateData == true { parts.append("allowed in private tabs") }
+            parts += ExtensionSites.summary(item.id)  // Manifold
             if let errors = context.map(Extensions.errors(of:)), !errors.isEmpty { parts.append("\(errors.count) warning\(errors.count == 1 ? "" : "s")") }
             return parts.joined(separator: " · ")
         }
