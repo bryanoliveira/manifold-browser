@@ -24,8 +24,10 @@ enum ManifoldDefaults {
         "links.little.tabs": true,
         // Passwords: the keychain's own, not saved by the browser.
         "passwords.save": false,
-        // Pins: rows under the squares.
+        // Pins: rows under the squares, and folders among the rows, as Zen
+        // and Arc keep them.
         "pins.list": true,
+        "pins.folders": true,
         // Every profile's spaces in one window.
         "profiles.oneWindow": true,
         // Reading mode follows light and dark, and reads twin pages as one.

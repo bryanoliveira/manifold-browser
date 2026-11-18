@@ -46,7 +46,7 @@ final class ImportZenTests: XCTestCase {
                 ["uuid": "{c}", "name": "HUG", "icon": "🐼", "containerTabId": 6],
             ],
             "folders": [
-                ["id": "f1", "name": "Admin", "parentId": NSNull(), "splitViewGroup": false],
+                ["id": "f1", "name": "Admin", "parentId": NSNull(), "splitViewGroup": false, "collapsed": true],
                 ["id": "f2", "name": "Papers", "parentId": "f1", "splitViewGroup": false],
                 ["id": "sv", "name": "", "parentId": "f1", "splitViewGroup": true],
             ],
@@ -86,7 +86,7 @@ final class ImportZenTests: XCTestCase {
         // placeholder for an empty folder is left out.
         XCTAssertEqual(play.pinned, [
             .item(home),
-            .folder(.init(title: "Admin", items: [.folder(.init(title: "Papers", items: [.item(a)])), .item(b), .item(c)])),
+            .folder(.init(title: "Admin", items: [.folder(.init(title: "Papers", items: [.item(a)])), .item(b), .item(c)], collapsed: true)),
         ])
     }
 

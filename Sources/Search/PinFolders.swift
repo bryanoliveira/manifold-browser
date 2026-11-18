@@ -304,7 +304,7 @@ enum PinTree {
                         id = same.id
                     } else {
                         id = UUID()
-                        folders.append(PinFolder(id: id, name: inner.title, parent: parent))
+                        folders.append(PinFolder(id: id, name: inner.title, parent: parent, collapsed: inner.collapsed))
                     }
                     take(inner.items, parent: id, depth: depth + 1)
                 }

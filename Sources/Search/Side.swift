@@ -714,7 +714,7 @@ struct SideBar: View {
             return rowHeight + SideBar.gap
         }
         let drop = folderDrop
-        return VStack(spacing: SideBar.gap) {
+        return MaybeLazyVStack(count: lines.count, spacing: SideBar.gap) {  // Manifold: LongLists.swift
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 switch line {
                 case .folder(let folder, let depth):
@@ -810,7 +810,7 @@ struct SideBar: View {
         let squares = browser.squarePins.count
         let ghost: Int? = if case .listed(let at)? = crossing?.target { at } else { nil }
         let pinSteps = steps(pins)
-        return VStack(spacing: SideBar.gap) {
+        return MaybeLazyVStack(count: pins.count, spacing: SideBar.gap) {  // Manifold: LongLists.swift
             ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                 if ghost == index, let carried = crossingTab {
                     RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
@@ -865,7 +865,7 @@ struct SideBar: View {
             // among them would land.
             if !loose.isEmpty || ghost != nil {
                 let looseSteps = steps(loose)
-                VStack(spacing: SideBar.gap) {
+                MaybeLazyVStack(count: loose.count, spacing: SideBar.gap) {  // Manifold: LongLists.swift
                     ForEach(Array(loose.enumerated()), id: \.element.id) { index, tab in
                         if ghost == index, let carried = crossingTab {
                             RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)

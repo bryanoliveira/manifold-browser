@@ -9,6 +9,7 @@ import AppKit
 
 @MainActor
 enum ForkBench {
+    private static var measuring: LoopClock?
     static func space(_ request: [String: Any], _ browser: Browser) -> [String: Any]? {
         guard Store.testing else { return nil }
         switch request["action"] as? String {
@@ -34,6 +35,33 @@ enum ForkBench {
                     "key": other.window?.isKeyWindow == true,
                 ]
             }]
+        case "measure":
+            // What one thing costs the main thread, for a column with many
+            // rows. "measure" starts a clock on every pass of the run loop and
+            // does `op`; "measured", a moment later, stops it and says each
+            // pass in ms and how many rows were drawn again. `op`: "select"
+            // (the tab at `index` of the row), "open" (a new tab), "switch" (to
+            // the space at `index`, from 1), "idle" (nothing).
+            measuring?.stop()
+            let clock = LoopClock()
+            measuring = clock
+            Bench.bodies = [:]
+            clock.start()
+            let started = CFAbsoluteTimeGetCurrent()
+            switch request["op"] as? String {
+            case "select":
+                let at = request["index"] as? Int ?? 0
+                if browser.tabs.indices.contains(at) { browser.select(browser.tabs[at]) }
+            case "open": browser.newTab()
+            case "switch": browser.switchSpace(index: (request["index"] as? Int ?? 1) - 1)
+            default: break
+            }
+            return ["callMs": (CFAbsoluteTimeGetCurrent() - started) * 1000, "tabs": browser.tabs.count]
+        case "measured":
+            guard let clock = measuring else { return ["error": "measure first"] }
+            clock.stop()
+            measuring = nil
+            return ["passes": LoopClock.summary(clock.unmarked + clock.marked), "bodies": Bench.bodies, "tabs": browser.tabs.count]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

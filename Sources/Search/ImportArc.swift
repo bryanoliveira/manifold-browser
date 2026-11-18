@@ -18,7 +18,12 @@ import Foundation
 
 struct ArcSidebar: Equatable {
     struct Item: Equatable { var title: String; var url: URL }
-    struct Folder: Equatable { var title: String; var items: [Node] }
+    struct Folder: Equatable {
+        var title: String
+        var items: [Node]
+        /// Folded, as Zen keeps it (ImportZen.swift); Arc's open.
+        var collapsed = false
+    }
     indirect enum Node: Equatable { case item(Item), folder(Folder) }
     struct Space: Equatable {
         var name: String

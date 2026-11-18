@@ -160,7 +160,8 @@ enum Zen {
                 guard let id = folder["id"] as? String else { continue }
                 folders[id] = Folder(name: named(folder["name"] as? String) ?? "Folder",
                                      parent: folder["parentId"] as? String,
-                                     split: folder["splitViewGroup"] as? Bool == true)
+                                     split: folder["splitViewGroup"] as? Bool == true,
+                                     collapsed: folder["collapsed"] as? Bool == true)
             }
             for case let group as [String: Any] in (window["groups"] as? [Any]) ?? [] {
                 guard let id = group["id"] as? String, group["splitView"] as? Bool != true else { continue }
@@ -203,7 +204,7 @@ enum Zen {
             if folder.split { return folderBox(folder.parent, space: space, depth: depth + 1) }
             if let made = boxes[space]?[id] { return made }
             guard let parent = folderBox(folder.parent, space: space, depth: depth + 1) else { return nil }
-            let made = Box(title: folder.name)
+            let made = Box(title: folder.name, collapsed: folder.collapsed)
             parent.nodes.append(.box(made))
             boxes[space, default: [:]][id] = made
             return made
@@ -295,14 +296,15 @@ enum Zen {
         return ArcSidebar.Item(title: title, url: url)
     }
 
-    private struct Folder { var name: String; var parent: String?; var split: Bool }
+    private struct Folder { var name: String; var parent: String?; var split: Bool; var collapsed = false }
 
     /// A folder while it is being filled.
     private final class Box {
         enum Entry { case item(ArcSidebar.Item), box(Box) }
         let title: String
+        var collapsed = false
         var nodes: [Entry] = []
-        init(title: String) { self.title = title }
+        init(title: String, collapsed: Bool = false) { self.title = title; self.collapsed = collapsed }
     }
 
     private static func nodes(_ box: Box) -> [ArcSidebar.Node] {
@@ -311,7 +313,7 @@ enum Zen {
             case .item(let item): return .item(item)
             case .box(let inner):
                 let inside = nodes(inner)
-                return inside.isEmpty ? nil : .folder(.init(title: inner.title, items: inside))
+                return inside.isEmpty ? nil : .folder(.init(title: inner.title, items: inside, collapsed: inner.collapsed))
             }
         }
     }
