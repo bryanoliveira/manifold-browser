@@ -1556,31 +1556,31 @@ struct TabMenu: View {
         }
         let rows = browser.prefs.showsPinRows
         if tab.pin == nil {
-            Button("Pin") { browser.pin(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }  // Manifold: a row
+            Button(browser.pickedTitle("Pin", "Pin", with: tab) { $0.pin == nil }) { browser.pinPicked(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }  // Manifold: a row, every tab picked
                 .disabled(!tab.isWeb || tab.shy)
             if rows {
-                Button("Pin as Square") { browser.pin(tab, listed: !ManifoldDefaults.pinsRows(browser.prefs)) }
+                Button(browser.pickedTitle("Pin as Square", "Pin", "as Squares", with: tab) { $0.pin == nil }) { browser.pinPicked(tab, listed: !ManifoldDefaults.pinsRows(browser.prefs)) }
                     .disabled(!tab.isWeb || tab.shy)
             }
         } else {
             if rows {
-                Button(tab.listed ? "Show as Square" : "Show as Row") { browser.setListed(tab, !tab.listed) }
+                Button(tab.listed ? "Show as Square" : "Show as Row") { browser.setListedPicked(tab, !tab.listed) }
             }
             // Settings › Tabs › Folders in pinned rows: a row of this
             // space's own into a folder, a new one or one there is.
             if browser.prefs.showsPinFolders && browser.takesFolder(tab) {
-                Button("New Folder") { browser.newPinFolder(holding: tab) }
+                Button("New Folder") { browser.newPinFolderPicked(holding: tab) }
                 Button("New Live Folder…") { LiveFolders.ask(for: browser, in: tab.pinFolder) }
                 let folders = browser.pinFolders
                 if !folders.isEmpty {
                     Menu("Move to Folder") {
                         ForEach(PinFolderMenu.entries(folders), id: \.folder.id) { entry in
-                            Button(entry.title) { browser.movePin(tab, into: entry.folder.id) }
+                            Button(entry.title) { browser.movePinPicked(tab, into: entry.folder.id) }
                                 .disabled(tab.pinFolder == entry.folder.id)
                         }
                         if tab.pinFolder != nil {
                             Divider()
-                            Button("Remove from Folder") { browser.movePin(tab, into: nil) }
+                            Button("Remove from Folder") { browser.movePinPicked(tab, into: nil) }
                         }
                     }
                 }
@@ -1598,16 +1598,13 @@ struct TabMenu: View {
                 .disabled(!tab.isWeb || tab.home.map { Browser.samePage($0, tab.address) } ?? false)
             if browser.prefs.showsSharedPins {
                 Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
-                    if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
+                    browser.shareEverywherePicked(tab, !tab.everywhere)
                 }
             }
-            Button("Unpin") { browser.unpin(tab) }
+            Button(browser.pickedTitle("Unpin", "Unpin", with: tab) { $0.pin != nil }) { browser.unpinPicked(tab) }
             // Away for good in one go, where Unpin, finding the row and its
             // × took three (#834); ⇧⌘T brings it back as a tab.
-            Button("Delete") {
-                browser.unpin(tab)
-                browser.close(tab)
-            }
+            Button(browser.pickedTitle("Delete", "Delete", with: tab) { $0.pin != nil }) { browser.deletePicked(tab) }
         }
         // A shared pin is in every space already: nowhere to move it.
         if browser.prefs.usesSpaces, !tab.bench, !tab.everywhere,
@@ -1615,7 +1612,7 @@ struct TabMenu: View {
             Menu("Move to Space") {
                 ForEach(browser.spaces.filter { $0.id != browser.spaceID }) { space in
                     Button {
-                        browser.move(tab, toSpace: space.id)
+                        browser.movePicked(tab, toSpace: space.id)
                     } label: {
                         Label(space.name, systemImage: space.symbol)
                     }
@@ -1623,7 +1620,7 @@ struct TabMenu: View {
                 if browser.spaces.count > 1 { Divider() }
                 Button("New Space…") {
                     browser.askForSpace { space in
-                        browser.move(tab, toSpace: space.id) {
+                        browser.movePicked(tab, toSpace: space.id) {
                             browser.switchSpace(to: space.id)
                         }
                     }
@@ -1677,25 +1674,22 @@ struct TabMenu: View {
             // Another window, or a new one (see Browser.moveToWindow).
             let others = Browsers.all.filter { $0 !== browser && $0.isOpen && !$0.isPopup && $0.profileID == browser.profileID }
             if others.isEmpty {
-                Button("Move to New Window") { browser.moveToWindow(tab, nil) }
+                Button("Move to New Window") { browser.movePickedToWindow(tab, nil) }
                     .disabled(browser.tabs.count < 2)
             } else {
                 Menu("Move to Window") {
-                    Button("New Window") { browser.moveToWindow(tab, nil) }
+                    Button("New Window") { browser.movePickedToWindow(tab, nil) }
                         .disabled(browser.tabs.count < 2)
                     Divider()
                     ForEach(Array(others.enumerated()), id: \.offset) { _, other in
-                        Button(other.windowName) { browser.moveToWindow(tab, other) }
+                        Button(other.windowName) { browser.movePickedToWindow(tab, other) }
                     }
                 }
             }
         }
         Divider()
         Button("Rename") { browser.beginTabRename(tab) }
-        Button("Duplicate") {
-            browser.select(tab)
-            browser.duplicate()
-        }
+        Button(browser.pickedTitle("Duplicate", "Duplicate", with: tab, of: \.isWeb)) { browser.duplicatePicked(tab) }
         .disabled(!tab.isWeb)
         // The card a click on the tab you are on shows under its address.
         Button("Site Information…") {
@@ -1722,16 +1716,14 @@ struct TabMenu: View {
             Button("Open in Side Panel") { browser.openInSidePanel(tab) }
                 .disabled(!tab.isWeb || tab.shy)
         }
-        Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMute() }
+        Button(browser.pickedTitle(tab.muted ? "Unmute Tab" : "Mute Tab", tab.muted ? "Unmute" : "Mute", with: tab)) { browser.toggleMutePicked(tab) }
         // Its page let go of now, as it would be after half an hour unseen:
         // the row keeps its title and picture, and it loads again when gone
         // to. Not the tab on screen, nor one that has to stay awake (#310).
         Button("Put to Sleep") {
-            browser.sleep(tab) { outcome in
-                if outcome != "asleep" { browser.announce("Stays awake: \(outcome)") }
-            }
+            browser.sleepPicked(tab)
         }
-        .disabled(browser.awake(because: tab) != nil)
+        .disabled(!browser.canSleepPicked(tab))
         Divider()
         // Right-clicked among tabs picked in the column: all of them, as ⌘W
         // closes them.

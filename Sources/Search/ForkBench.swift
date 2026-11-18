@@ -70,6 +70,31 @@ enum ForkBench {
             }
             return ["groups": browser.tabGroups.map(\.name), "folders": browser.pinFolders.map(\.name),
                     "rows": browser.listedPins.count, "tabs": browser.tabs.count]
+        case "picked":
+            // A tab menu's item, opened on the tab `id` (picked first with
+            // `split pick`): `op` pin, square, unpin, delete, row, folder,
+            // space (to the space at `index`, from 1), window, duplicate,
+            // mute, sleep, drag (to `to` in the column's order).
+            guard let ref = (request["id"] as? String)?.lowercased(),
+                  let tab = browser.tabs.first(where: { Bench.short($0).hasPrefix(ref) }) else { return ["error": "no tab"] }
+            switch request["op"] as? String {
+            case "pin": browser.pinPicked(tab, listed: true)
+            case "square": browser.pinPicked(tab, listed: false)
+            case "unpin": browser.unpinPicked(tab)
+            case "delete": browser.deletePicked(tab)
+            case "row": browser.setListedPicked(tab, !tab.listed)
+            case "folder": browser.newPinFolderPicked(holding: tab)
+            case "space":
+                let at = (request["index"] as? Int ?? 1) - 1
+                if browser.spaces.indices.contains(at) { browser.movePicked(tab, toSpace: browser.spaces[at].id) }
+            case "window": browser.movePickedToWindow(tab, nil)
+            case "duplicate": browser.duplicatePicked(tab)
+            case "mute": browser.toggleMutePicked(tab)
+            case "sleep": browser.sleepPicked(tab)
+            case "drag": browser.moveDisplayedTab(tab, to: request["to"] as? Int ?? 0)
+            default: return ["error": "no such op"]
+            }
+            return ["title": browser.pickedTitle("Pin", "Pin", with: tab)]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

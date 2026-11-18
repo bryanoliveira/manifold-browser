@@ -42,6 +42,11 @@ and how to bring in upstream's updates.
 - **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
   Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
   can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
+- **A menu opened on one of several picked tabs acts on all of them.** Tabs picked with ⌘- or ⇧-click are pinned,
+  unpinned, made rows or squares, put in a folder, shared with every space, moved to a space or a window (one new
+  window for all), duplicated, muted and put to sleep together, and the item says how many ("Pin 3 Tabs"). The menu
+  bar's Pin Tab does the same when the tab on screen is picked. Upstream already carried them in a drag, into a
+  group, into Split View and when closing (`PickedActions.swift`, `Tests/picked_tabs.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`).
 - **Tabs holding no page are grey and faint**, so what costs nothing is seen to.
@@ -156,6 +161,8 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
 - for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;
+- for the picked tabs (`PickedActions.swift`): the items of the tab menu in `TabBar.swift` (`TabMenu`) call
+  `…Picked` instead of the one-tab call, as do the pin items in `App.swift` and `Shortcuts.swift`;
 - for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in
   `PinFolders.swift`, `pinRowLines` and `movePin` in `BrowserPinFolders.swift`, and the heading carried in
   `Side.swift`; Zen's folded state in `ImportArc.swift`, `ImportZen.swift` and `PinFolders.swift`;

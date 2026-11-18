@@ -299,11 +299,11 @@ struct SearchApp: App {
                 if let tab = browser.active {
                     let rows = browser.prefs.showsPinRows
                     if tab.pin == nil {
-                        Button("Pin Tab") { browser.pin(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }  // Manifold: a row
+                        Button(browser.pickedTitle("Pin Tab", "Pin", with: tab) { $0.pin == nil }) { browser.pinPicked(tab, listed: ManifoldDefaults.pinsRows(browser.prefs)) }  // Manifold: a row, every tab picked
                             .shortcut("tabs.pin")
                             .disabled(!tab.isWeb || tab.shy)
                         if rows {
-                            Button("Pin Tab as Square") { browser.pin(tab, listed: !ManifoldDefaults.pinsRows(browser.prefs)) }
+                            Button(browser.pickedTitle("Pin Tab as Square", "Pin", "as Squares", with: tab) { $0.pin == nil }) { browser.pinPicked(tab, listed: !ManifoldDefaults.pinsRows(browser.prefs)) }
                                 .shortcut("tabs.pinRow")
                                 .disabled(!tab.isWeb || tab.shy)
                         }
@@ -314,7 +314,7 @@ struct SearchApp: App {
                         if !(rows && tab.listed) {
                             Button("Change Letter") { browser.editLetter(tab) }
                         }
-                        Button("Unpin Tab") { browser.unpin(tab) }
+                        Button(browser.pickedTitle("Unpin Tab", "Unpin", with: tab) { $0.pin != nil }) { browser.unpinPicked(tab) }
                             .shortcut(rows && tab.listed != ManifoldDefaults.pinsRows(browser.prefs) ? "tabs.pinRow" : "tabs.pin")
                     }
                 }
