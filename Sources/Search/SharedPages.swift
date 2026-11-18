@@ -8,8 +8,8 @@ import WebKit
 // draws a picture of it, a few times a second, until it comes to the front and
 // takes the page, with no reload.
 //
-// Off unless turned on (Settings › Tabs › One page in every window), and only
-// from the next launch: windows that hold the same tabs can't go back to
+// On by default in Manifold (ManifoldDefaults.swift), off in upstream's tests;
+// Settings › Tabs › One page in every window turns it off, from the next launch: windows that hold the same tabs can't go back to
 // holding their own while they are open. Fork/README.md says what changes:
 // closing a window no longer closes its tabs, which stay with their space.
 //

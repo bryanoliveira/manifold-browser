@@ -17,7 +17,8 @@ and how to bring in upstream's updates.
   Upstream compares build times, and any build made here after upstream's release would hide that release. The
   Settings switch "Install updates on its own" has no effect in Manifold.
 
-- **One page in every window.** Turned on in Settings › Tabs › One page in every window, from the next launch. A
+- **One page in every window.** On by default; Settings › Tabs › One page in every window turns it off, from the
+  next launch. A
   space's tabs belong to the space, so two windows showing a space show the same tabs, and each page is in memory
   once. The window in front holds a page live. Another window showing the same page draws a picture of it, four
   times a second, and takes the page itself, with no reload, when it comes to the front. Split View's pages do the
@@ -40,6 +41,13 @@ and how to bring in upstream's updates.
   has its own switch in Settings › Spaces & Pins, on by default. With the column showing icons only, the single
   space button stays.
 
+- **Manifold's own defaults.** Where this fork's owner sets things differently from upstream, those are the
+  defaults: Spaces on, with every profile's spaces in one window; pinned rows under the icons, and pins drawn as
+  their sites' icons; downloads in a popover; links from other apps in a small window; the title on the tab you're
+  on rather than its address; links opened in front beside their page; ⌘T's tab at the end; reading time shown;
+  reading mode following light and dark; what plays in another tab at the column's foot; lighter motion; passwords
+  left to the keychain; the column 273.5 points wide. `ManifoldDefaults.swift` lists them. They are registered
+  with macOS, never written, so a setting changed in Settings keeps its choice, and a test run keeps upstream's.
 - **Manifold's name, icon and identity.** The app is `Manifold.app`, with the bundle id `io.szero.manifold`, its
   data in `~/Library/Application Support/Manifold`, and Manifold's name everywhere the app names itself: menus,
   Settings, messages, the AppleScript dictionary. The icon is a lowercase m drawn as one ribbon, `Fork/mark.svg`.
@@ -102,6 +110,8 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
 - for the name and mark inside the app (`Brand.swift`): two lines in `Design.swift` for the mark, and about ten
   strings in `App.swift`, `WindowTitle.swift`, `Settings.swift` and `Welcome.swift`; one line in `Links.swift` for
   feedback, and two in `SettingsIndex.swift` that hide the install switch;
+- for Manifold's defaults (`ManifoldDefaults.swift`): one line in `Store.swift` that registers them, and one in
+  `Prefs.swift` for the pins' glyph, which can't be registered (a value there tells upstream the app ran before);
 - `build.sh`: one plist key, NSUserActivityTypes, for Handoff (`Handoff.swift`), and five lines that sign with the
   Apple Development certificate when there is no Developer ID;
 - for pins at the top (`SharedPins.swift`): three lines in `reconcilePins` in `Browser.swift` (a shared pin's tab

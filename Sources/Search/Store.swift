@@ -157,6 +157,7 @@ enum Store {
     static let settings: UserDefaults = {
         guard testing else {
             carryOver(into: .standard)
+            ManifoldDefaults.register(on: .standard)  // Manifold's own defaults
             return .standard
         }
         let suite = world == "test" ? "io.szero.manifold.test" : "io.szero.manifold.test.\(world ?? "")"
