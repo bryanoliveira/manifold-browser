@@ -882,6 +882,10 @@ struct SideBar: View {
             if showsLine(kept: keptCount, listed: browser.listedPins.count, loose: loose.count) {
                 KeepLine(clears: !loose.isEmpty) { browser.clearTabs() }
             }
+            // Manifold: the row that makes a tab is where its tab goes (Settings ›
+            // Tabs › New tab position): with Top, first among the tabs, under
+            // the line that keeps the pins and groups apart.
+            if prefs.newTabPlace == .top { newTab }
             let ghost: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
             // In a stack of their own, measured, for where a pin carried
             // among them would land.
@@ -947,7 +951,7 @@ struct SideBar: View {
     private func groupRows(_ group: TabGroup) -> some View {
         let members = browser.visibleTabs(in: group)
         let memberSteps = steps(members)
-        return VStack(spacing: SideBar.gap) {
+        return MaybeLazyVStack(count: members.count, spacing: SideBar.gap) {  // Manifold: LongLists.swift
             ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                         activeID: browser.activeID, interactive: true, pill: pill,
@@ -1108,11 +1112,8 @@ struct SideBar: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             listed
-            // Manifold: the row that makes a tab is where its tab goes (Settings ›
-            // Tabs › New tab position): above the tabs with Top.
-            if prefs.newTabPlace == .top { newTab }
             loose
-            if prefs.newTabPlace != .top { newTab }
+            if prefs.newTabPlace != .top { newTab }  // Manifold: with Top, in `loose`
         }
     }
 

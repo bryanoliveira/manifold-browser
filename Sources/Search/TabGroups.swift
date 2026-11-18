@@ -260,6 +260,9 @@ private struct GroupHeadingShared: ViewModifier {
             .onDrag { NSItemProvider(object: "search-group:\(group.id.uuidString)" as NSString) }
             .contextMenu {
                 Button("Rename Group") { browser.editingGroupID = group.id }
+                // Manifold: among the pinned rows, as Zen's folders (GroupToFolder.swift).
+                Button("Pin Group as Folder") { browser.pinGroupAsFolder(group.id) }
+                Button("Pin Every Group as a Folder") { browser.pinEveryGroupAsFolder() }
                 Button(group.collapsed ? "Expand Group" : "Collapse Group") { browser.toggleTabGroup(group.id) }
                 // The whole group into another space, still a group there: Arc's
                 // folders came in wherever Arc had them.

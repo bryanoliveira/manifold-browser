@@ -1,6 +1,6 @@
 """A space with very many tabs: what the column costs the main thread.
 
-Build first (`./build.sh`), then `python3 Tests/many_tabs.py [N ...]`. For each
+Build first (`./build.sh`), then `python3 Tests/many_tabs.py [N ...] [--groups]`. For each
 N (default 50 and 1700, the size of a space brought over from Zen with its
 pinned tabs as tabs), a hidden probe in a world of its own starts with N tabs
 asleep in its first space and a small second space, and is timed doing what a
@@ -21,10 +21,18 @@ import split_view as sv  # noqa: E402
 sv.use("many-tabs")
 
 
-def world(n):
+def world(n, groups=0):
+    """N tabs asleep in the first space; with `groups`, spread over that many
+    open tab groups, as a Zen space's folders came in as groups."""
+    import uuid
     os.makedirs(sv.SUPPORT, exist_ok=True)
-    tabs = [{"url": f"https://example.com/{i}", "title": f"Page {i}", "muted": False} for i in range(n)]
-    Path(f"{sv.SUPPORT}/session.json").write_text(json.dumps({"tabs": tabs, "active": 0}))
+    ids = [str(uuid.uuid4()).upper() for _ in range(groups)]
+    tabs = [{"url": f"https://example.com/{i}", "title": f"Page {i}", "muted": False,
+             **({"groupID": ids[i * groups // n]} if groups else {})} for i in range(n)]
+    shape = {"tabs": tabs, "active": 0}
+    if groups:
+        shape["groups"] = [{"id": g, "name": f"Folder {k}", "collapsed": False} for k, g in enumerate(ids)]
+    Path(f"{sv.SUPPORT}/session.json").write_text(json.dumps(shape))
 
 
 def measure(op, **f):
@@ -44,12 +52,13 @@ def measure(op, **f):
 
 
 def main():
-    sizes = [int(a) for a in sys.argv[1:]] or [50, 1700]
+    grouped = "--groups" in sys.argv
+    sizes = [int(a) for a in sys.argv[1:] if a.isdigit()] or [50, 1700]
     results = {}
     try:
         for n in sizes:
-            sv.setup(spaces=True, sidebar=True)
-            world(n)
+            sv.setup(spaces=True, sidebar=True, **({"tabs.groups": True} if grouped else {}))
+            world(n, groups=10 if grouped else 0)
             started = time.time()
             sv.launch()
             sv.cmd({"do": "space", "action": "new", "name": "Small"})
@@ -67,7 +76,7 @@ def main():
             results[n] = rows
             sv.finish()
         for n, rows in results.items():
-            print(f"\n{n} tabs: worst pass in ms (three runs), rows drawn again")
+            print(f"\n{n} tabs{' in 10 open groups' if grouped else ''}: worst pass in ms (three runs), rows drawn again")
             for name, (worst, runs, bodies) in rows.items():
                 print(f"  {name:28} {runs}  rows {bodies}")
     finally:

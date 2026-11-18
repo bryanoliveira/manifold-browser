@@ -35,10 +35,15 @@ and how to bring in upstream's updates.
   page pinned in several spaces kept once: an import from Zen or Arc gives every space its own copy of the
   favourites, and this merges them. On by default, in Settings › Spaces & Pins › Pins at the top, the same in every
   space; it needs Spaces on.
-- **A long row of tabs stays smooth.** Past 100 rows the column builds only the rows in sight, as Zen and Firefox
-  lay out only the tabs that show. With 1,700 tabs in one space, selecting a tab held the window for 370–460 ms
-  and now 24, coming back to the space 753 ms and now 48 (`Tests/many_tabs.py`, three runs of each). A Zen folder
-  brought over folded stays folded.
+- **A long row of tabs stays smooth.** Past 100 rows the column builds only the rows in sight, loose, in a group or
+  pinned, as Zen and Firefox lay out only the tabs that show. With 1,700 tabs in one space, selecting a tab held
+  the window for 370–460 ms and now 24; in 10 open groups, 393–433 ms and now 54–82 (`Tests/many_tabs.py`, with
+  `--groups` for the second, three runs of each). A Zen folder brought over folded stays folded.
+- **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
+  Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
+  can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
+- **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
+  (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`).
 - **Tabs holding no page are grey and faint**, so what costs nothing is seen to.
 - **New tabs at the top** of the tabs, under the pins, with the row that makes them there too (Settings › Tabs ›
   New tab position: Top, the default).
@@ -141,10 +146,14 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   `Closing.swift` keep awake and open a tab another window shows; `Extensions.swift` tells extensions of a tab in
   one window; its switch is in `SettingsIndex.swift` and `Settings.swift`. Every hook does nothing with the switch
   off;
-- for long rows (`LongLists.swift`): three stacks in `Side.swift` made lazy past 100 rows;
+- for long rows (`LongLists.swift`): four stacks in `Side.swift` made lazy past 100 rows;
 - for tabs holding no page: grey in `Icons.swift` (Mark), the row's dimming in `Side.swift`, and `Tab.pending`
   published so rows redraw;
-- for new tabs at the top: the row that makes them placed by the setting in `Side.swift`;
+- for new tabs at the top: the row that makes them placed by the setting in `Side.swift`, under the line that keeps
+  the pins and groups apart;
+- for a new tab at launch: one condition in `restoreSession` in `Browser.swift`, and its switch in
+  `SettingsIndex.swift` and `Settings.swift`;
+- for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;
 - for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in

@@ -48,6 +48,8 @@ enum ManifoldDefaults {
         "tabs.reading": true,
         // Lighter motion.
         "motion.light": true,
+        // Each window opens on a new tab at launch (ManifoldLaunch.swift).
+        "manifold.launchBlank": true,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
     ]

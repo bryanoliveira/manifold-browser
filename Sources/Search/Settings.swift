@@ -705,6 +705,9 @@ struct SettingsPanel: View {
         case "newtab.floating": Switch(on: $prefs.floatingNewTab)
         case "newtab.recent": Switch(on: $prefs.recentInNewTab)
         case "commandbar": Switch(on: $prefs.commandBar)
+        case ManifoldLaunch.key:  // Manifold
+            Switch(on: Binding(get: { Store.settings.bool(forKey: ManifoldLaunch.key) },
+                               set: { Store.settings.set($0, forKey: ManifoldLaunch.key); prefs.objectWillChange.send() }))
         case "start.fresh": Switch(on: $prefs.startsFresh)
         case "note.sharedpins", "note.pinback": Always()
         default: EmptyView()

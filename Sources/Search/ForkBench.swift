@@ -62,6 +62,14 @@ enum ForkBench {
             clock.stop()
             measuring = nil
             return ["passes": LoopClock.summary(clock.unmarked + clock.marked), "bodies": Bench.bodies, "tabs": browser.tabs.count]
+        case "pingroup":
+            // A tab group, by its name, made a folder of pinned rows; "all" every one.
+            if request["name"] as? String == "all" { browser.pinEveryGroupAsFolder() }
+            else if let group = browser.tabGroups.first(where: { $0.name == request["name"] as? String }) {
+                browser.pinGroupAsFolder(group.id)
+            }
+            return ["groups": browser.tabGroups.map(\.name), "folders": browser.pinFolders.map(\.name),
+                    "rows": browser.listedPins.count, "tabs": browser.tabs.count]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

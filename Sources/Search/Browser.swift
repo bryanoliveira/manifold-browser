@@ -2881,7 +2881,7 @@ final class Browser: NSObject, ObservableObject {
         tabs += restored.tabs
         // No tab in front (a fresh start, see Session.startFresh): an empty
         // one beside the pins.
-        let front = saved.tabs.isEmpty || saved.active < 0 ? nil
+        let front = saved.tabs.isEmpty || saved.active < 0 || ManifoldLaunch.opensBlank(self) ? nil  // Manifold
             : restored.active.flatMap { id in tabs.first { $0.id == id } } ?? tabs.first { $0.pin == nil } ?? tabs.first
         guard let first = front else {
             frontBlank()
