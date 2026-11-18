@@ -6,6 +6,8 @@ import AppKit
 //   "strip"    turns the row of spaces on or off (`on`)
 //   "shared"   every window's row and which of its pages it holds live, for
 //              One page in every window (SharedPages.swift)
+//   "extensions" how many tabs the extensions' record follows and holds
+//              (ExtensionSpaces.swift)
 
 @MainActor
 enum ForkBench {
@@ -197,6 +199,10 @@ enum ForkBench {
                     "tabs": other.tabs.map { $0.address?.absoluteString ?? "" },
                 ]
             }]
+        case "extensions":
+            // What the extensions' record follows (ExtensionSpaces.swift).
+            if #available(macOS 15.4, *) { return Extensions.shared.spacesStatus }
+            return ["on": false]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

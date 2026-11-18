@@ -54,6 +54,8 @@ enum ManifoldDefaults {
         "manifold.newTabRow": true,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
+        // Extensions see every space's tabs (ExtensionSpaces.swift).
+        "manifold.extensionSpaces": true,
     ]
 
     /// Pins drawn as their sites' icons, not letters (Preferences.glyph).

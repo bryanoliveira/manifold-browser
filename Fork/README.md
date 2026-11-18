@@ -61,6 +61,18 @@ and how to bring in upstream's updates.
 
   Hovering and scrolling cost the same as before. `Tests/many_tabs.py --groups` measures a made-up space of the
   same size.
+- **Extensions see every space's tabs, as in Zen.** To an extension, a window's tabs are the tabs of all its
+  spaces: the spaces in the order of the strip, each space's tabs in their order, a pin shared by several spaces
+  once. Switching spaces opens and closes nothing for extensions, and no tab changes its place. They hear only that
+  another tab is in front. Upstream shows them the space on screen alone, so a switch told every extension that each
+  tab of the space left had closed and each tab of the space entered had opened. With 10 extensions listening and a
+  space of 1,700 tabs, the window stood still for 8.4–13.9 seconds after each switch. It now answers again after
+  0.21–0.22 s, about what the switch costs with no extension at all (`Tests/extension_spaces.py --measure`: nine
+  switches before, in three launches, and six after, in two). A tab of another space that an extension makes active brings its
+  space on screen. One it closes leaves its space, and a pin there is put down. It can be reloaded or sent to an
+  address where it is. Moving, pinning and grouping it are refused, since only the row on screen does those. While
+  no extension is loaded nothing follows the tabs at all; the first one to load reads every space's tabs. Setting
+  `manifold.extensionSpaces`, on by default, read at launch (`ExtensionSpaces.swift`).
 - **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
   Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
   can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
@@ -199,6 +211,15 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   `manifold.quietMargins`;
 - for the extensions' record of the row: `follow` in `Extensions.swift` looks tabs up in sets, always (no switch;
   it does the same as before);
+- for extensions seeing every space (`ExtensionSpaces.swift`): in `Extensions.swift`, `visibleTabs(of:for:)`,
+  `browser(of:)`, `indexInWindow` and the window's check for private tabs read its lists; `follow`, `activated` and
+  `detach` hand over to it; `attach` tells it the windows changed; `load` and `revive` tell it before WebKit reads
+  the windows, and `unload` when the last extension goes; `close` lets it close a tab of another space, and
+  `setPinned`, `loadURL` into an extension's page and `windows.create` refuse one; seven members are no longer
+  private. In `Browser.swift`, the row's and the parked rows' setters say they changed, and `activateForExtension`
+  brings the tab's space first. In `ExtensionShims.swift`, `listedGroups` and a tab's group are every space's, and
+  `tabs.move`, `tabs.group`, `tabs.ungroup` and `tabGroups.update` refuse another space's. `ForkBench.swift`
+  reports what is followed. Its switch is the setting `manifold.extensionSpaces`;
 - in the tests: `PROBE_ON=key,key` in `Tests/split_view.py` turns those settings on in any suite's world.
 - for tabs holding no page: grey in `Icons.swift` (Mark), the row's dimming in `Side.swift`, and `Tab.pending`
   published so rows redraw;
@@ -243,7 +264,7 @@ python3 Fork/rebrand.py apply         # renames what upstream added
 git status                            # what is left is a real conflict: fix it by hand
 swift build && swift test && ./build.sh \
   && python3 Tests/space_strip.py && python3 Tests/shared_pages.py && python3 Tests/shared_pins.py \
-  && python3 Tests/zen_spaces.py
+  && python3 Tests/zen_spaces.py && python3 Tests/extension_spaces.py
 git commit
 ```
 
@@ -273,6 +294,9 @@ Desktop & Dock › Default web browser.
   in a group".
 
 - One page in every window takes effect at the next launch, both when turned on and off.
+- Extensions seeing every space takes effect at the next launch. With two windows of one profile and One page in
+  every window, a tab is shown to extensions in the window that has its space on screen, so a switch in one of them
+  can still move tabs from one window to the other for extensions.
 - A click on a page's picture brings its window to the front. The page takes the click after that.
 - A picture is redrawn four times a second, so a video seen in it moves in steps.
 - Handoff from the iPhone was built from Apple's documentation and checked as far as the app's own side goes. It

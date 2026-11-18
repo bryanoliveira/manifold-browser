@@ -50,6 +50,7 @@ final class Browser: NSObject, ObservableObject {
                 self.selectionAnchor = nil
             }
             SharedPages.rowChanged(self)  // Manifold
+            ExtensionSpaces.changed()  // Manifold
         }
     }
     /// Tabs picked with Command or Shift. The active page remains where it is.
@@ -2577,7 +2578,7 @@ final class Browser: NSObject, ObservableObject {
     /// sign-ins, its history and bookmarks.
     let profileID: UUID
     @Published var spaceID = Space.firstID
-    var parked: [UUID: Parked] = [:]
+    var parked: [UUID: Parked] = [:] { didSet { ExtensionSpaces.changed() } }  // Manifold
     /// How far the column's rows have followed two fingers sideways, and
     /// whether the card for a new space stands in for them (see SpaceSwipe).
     /// The distance changes with every event of the swipe, so it is kept
@@ -4040,6 +4041,7 @@ final class Browser: NSObject, ObservableObject {
     /// pair on screen is in view already: the keys stay where they are, so
     /// an extension can't move typing from one page to the other.
     func activateForExtension(_ tab: Tab) {
+        ExtensionSpaces.bringSpace(of: tab, in: self)  // Manifold: a tab of another space
         if let pair = activeSplit, pair.contains(tab.id) { return }
         select(tab)
     }
