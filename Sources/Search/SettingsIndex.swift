@@ -224,6 +224,10 @@ enum SettingsIndex {
               title: "Links opened in front go beside their page", detail: "A link that opens a new tab lands right after the tab it came from",
               more: "In the order you click them, as ⌘-clicks do, while you go back and forth between the page and the tabs it opened. Going to any other tab starts again right after the page.",
               keys: ["tabs.frontBeside"], words: ["target blank", "new tab", "order", "next to", "opener", "link"], parent: "tabs.newPlace"),
+        // Manifold (NewTabRow.swift).
+        .init(id: NewTabRow.key, group: "newtabs", icon: "plus.square",
+              title: "The New Tab row is the new tab", detail: "With new tabs at the top, an empty tab shows as that row, which never closes",
+              keys: [NewTabRow.key], words: ["new tab", "empty tab", "button", "arc", "zen"], parent: "tabs.newPlace"),
         .init(id: "tabs.newAfterLast", group: "newtabs", icon: "plus.rectangle.on.rectangle",
               title: "Leave a new tab when the last tab closes", detail: "Otherwise you land on a pinned tab",
               keys: ["tabs.newAfterLast"], words: ["last tab"]),

@@ -22,7 +22,9 @@ struct SideBar: View {
     /// ground's colour and no edge of its own, the card's edge being the line.
     var onFrame = false
     /// The greys for that ground, handed down to every row, pin and door.
-    private var greys: Greys { onFrame ? .frame : .white }
+    /// Manifold: in a space with a colour, wearing it (TintedGreys.swift).
+    private var greys: Greys { TintedGreys.greys(onFrame: onFrame, colour: browser.washColour, dark: scheme == .dark) }
+    @Environment(\.colorScheme) private var scheme
 
     @Namespace private var pill
 
@@ -151,6 +153,7 @@ struct SideBar: View {
                             .padding(.trailing, 10)
                     }
                     .frame(height: Metrics.strip)
+                    .padding(.bottom, 6)  // Manifold: room above the pinned icons
                 }
 
                 // The spaces side by side, as pages: two fingers sideways move
@@ -876,7 +879,7 @@ struct SideBar: View {
             // the row's, so a row that has just moved keeps its bearings.
             // Worked out once, not by every row: each look walks the whole
             // row, and 300 rows asking made redrawing the column quadratic.
-            let loose = looseTabs
+            let loose = NewTabRow.rows(looseTabs, in: browser)  // Manifold: NewTabRow.swift
             // Under the groups: Clear keeps them, as it keeps the pins, so
             // everything above the line is what stays.
             if showsLine(kept: keptCount, listed: browser.listedPins.count, loose: loose.count) {
@@ -885,7 +888,7 @@ struct SideBar: View {
             // Manifold: the row that makes a tab is where its tab goes (Settings ›
             // Tabs › New tab position): with Top, first among the tabs, under
             // the line that keeps the pins and groups apart.
-            if prefs.newTabPlace == .top { newTab }
+            if prefs.newTabPlace == .top { newTabOrLit }
             let ghost: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
             // In a stack of their own, measured, for where a pin carried
             // among them would land.
@@ -908,10 +911,12 @@ struct SideBar: View {
                                           outside: { browser.dragOut(tab) }, browser: browser, tab: tab,
                                           cross: { cross(tab, $0, from: .rows) },
                                           land: { land(tab, $0) }, faded: crossing?.tab == tab.id) {
+                            // Manifold: counted among every tab in no group (NewTabRow.swift).
+                            let to = NewTabRow.place($0, drawn: loose, all: looseTabs)
                             if prefs.usesTabGroups {
-                                browser.move(tab, within: nil, to: $0)
+                                browser.move(tab, within: nil, to: to)
                             } else {
-                                browser.moveDisplayedTab(tab, to: $0 + browser.pinnedCount)
+                                browser.moveDisplayedTab(tab, to: to + browser.pinnedCount)
                             }
                         })
                     }
@@ -1046,7 +1051,7 @@ struct SideBar: View {
             if prefs.usesTabGroups, let id = groupFrames.values.first(where: { $0.rect.contains(inRows) })?.group {
                 return .group(id)
             }
-            let loose = looseTabs
+            let loose = NewTabRow.rows(looseTabs, in: browser)  // Manifold: as drawn
             guard !loose.isEmpty, let top = frames.loose?.minY else { return .loose(0) }
             let ghost: (Int, CGFloat)? = if case .loose(let at)? = crossing?.target { (at, rowHeight) } else { nil }
             let heights = loose.map { browser.split(for: $0) != nil ? rowHeight * 2 : rowHeight }
@@ -1118,6 +1123,18 @@ struct SideBar: View {
     /// Between what plays in another tab and the foot's doors.
     private static let playerGap: CGFloat = 4
 
+    /// Manifold: on the empty tab, the New Tab row is its row (NewTabRow.swift).
+    @ViewBuilder
+    private var newTabOrLit: some View {
+        if let blank = NewTabRow.lit(in: browser) {
+            rowItem(blank, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+                    interactive: true, pill: pill, close: { browser.closeTab(blank) })
+                .padding(.top, SideBar.gap)
+        } else {
+            newTab
+        }
+    }
+
     @ViewBuilder
     private var newTab: some View {
         if icons {
@@ -1125,7 +1142,10 @@ struct SideBar: View {
                 .help("New Tab   ⌘T")
                 .padding(.top, SideBar.gap)
         } else {
-            Quiet(icon: "plus", title: "New tab", height: rowHeight, size: prefs.sideTitle) { browser.launch() }
+            // Manifold: a tab, as the row stands for one (NewTabRow.swift).
+            Quiet(icon: "plus", title: "New tab", height: rowHeight, size: prefs.sideTitle) {
+                if NewTabRow.on(browser) { browser.newTab() } else { browser.launch() }
+            }
                 .padding(.top, SideBar.gap)
         }
     }
@@ -1430,7 +1450,7 @@ private struct SideRow: View, Equatable {
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.showsAddress) : nil }
     private var atRest: Bool { rest != nil }
     /// A pin already put down has nothing left to put down: no minus (#1050).
-    private var closable: Bool { tab.pin == nil || !tab.asleep }
+    private var closable: Bool { (tab.pin == nil || !tab.asleep) && !NewTabRow.standsFor(tab, in: browser) }  // Manifold
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something.

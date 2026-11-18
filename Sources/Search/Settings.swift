@@ -573,6 +573,9 @@ struct SettingsPanel: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
+        case NewTabRow.key:  // Manifold
+            Switch(on: Binding(get: { Store.settings.bool(forKey: NewTabRow.key) },
+                               set: { Store.settings.set($0, forKey: NewTabRow.key); prefs.objectWillChange.send() }))
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)

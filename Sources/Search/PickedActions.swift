@@ -155,7 +155,8 @@ extension Browser {
             for each in going where pinDropped(each, listed: true, at: at + placed) { placed += 1 }
             guard showsPinFolderRows else { break }
             if let place = folderPlace { movePinPicked(tab, to: place) } else { arrangePinFolders() }
-        case .loose(let at):
+        case .loose(let drawn):
+            let at = NewTabRow.place(drawn, in: self)
             // Each to the same place, the last first: upstream's move there
             // carries the picked tabs already unpinned along with it, so the
             // block keeps its order.

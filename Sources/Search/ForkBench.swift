@@ -110,6 +110,24 @@ enum ForkBench {
             default: return ["error": "no such op"]
             }
             return ["title": browser.pickedTitle("Pin", "Pin", with: tab)]
+        case "newtabrow":
+            // The New Tab row (NewTabRow.swift): `op` button (its click),
+            // close (⌘W), go (the tab in front to `url`), or none; then what
+            // the column draws: the lit row's tab, the rows in no group, and
+            // the windows open.
+            switch request["op"] as? String {
+            case "button": if NewTabRow.on(browser) { browser.newTab() } else { browser.launch() }
+            case "close": browser.closeFront()
+            case "go":
+                if let url = (request["url"] as? String).flatMap(URL.init(string:)) { browser.active?.go(to: url) }
+            default: break
+            }
+            let all = browser.displayedTabs.filter { $0.pin == nil && (!browser.prefs.usesTabGroups || browser.group(of: $0) == nil) }
+            return ["on": NewTabRow.on(browser), "lit": NewTabRow.lit(in: browser).map(Bench.short) ?? "",
+                    "rows": NewTabRow.rows(all, in: browser).map(Bench.short),
+                    "active": browser.active.map(Bench.short) ?? "", "blank": browser.active?.isBlank ?? false,
+                    "open": browser.isOpen, "windows": Browsers.all.filter { $0.isOpen && !$0.isPopup }.count,
+                    "tabs": browser.tabs.count]
         case "pins":
             // Every row this window holds, by space, with its pins' tabs.
             var rows: [String: [String]] = [browser.space.name: browser.tabs.filter { $0.pin != nil }.map(Bench.short)]

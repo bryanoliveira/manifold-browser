@@ -50,6 +50,8 @@ enum ManifoldDefaults {
         "motion.light": true,
         // Each window opens on a new tab at launch (ManifoldLaunch.swift).
         "manifold.launchBlank": true,
+        // The New Tab row stands for the empty tab (NewTabRow.swift).
+        "manifold.newTabRow": true,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
     ]

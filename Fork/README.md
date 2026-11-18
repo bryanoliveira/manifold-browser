@@ -49,6 +49,14 @@ and how to bring in upstream's updates.
   or back to the tabs, all the picked tabs go together, in their order. The menu bar's Pin Tab does the same when
   the tab on screen is picked. Upstream already carried them in a drag, into a
   group, into Split View and when closing (`PickedActions.swift`, `Tests/picked_tabs.py`).
+- **The New Tab row is the new tab**, as in Arc and Zen. With new tabs at the top, an empty tab has no row of its own:
+  the New Tab row stands for it, lit while you're on it, and takes what you type. It has no cross and can't be
+  carried. A page opened from it gets its own row, first under it. ⌘W on it with no other tab beside it leaves it
+  there, where upstream closed the window (Settings › Tabs › The New Tab row is the new tab, on by default;
+  `NewTabRow.swift`, `Tests/new_tab_row.py`).
+- **Tabs wear their space's colour.** In a space with a colour, the live tab, the tab under the pointer, the pinned
+  squares and the live square take the same faint share of it as the column does, so they keep their contrast
+  without turning grey in every space (`TintedGreys.swift`). The column has a little more room under its top row.
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`).
 - **Tabs holding no page are grey and faint**, so what costs nothing is seen to.
@@ -163,6 +171,11 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
 - for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;
+- for the New Tab row (`NewTabRow.swift`): `Side.swift` draws `newTabOrLit` in the New Tab row's place, leaves the
+  empty tab out of the rows and counts moves among all the tabs, `SideRow.closable` leaves out the cross, the
+  button calls `newTab`; one line at the start of `Browser.close`; the setting in `SettingsIndex.swift` and
+  `Settings.swift`;
+- for the tinted greys (`TintedGreys.swift`): `SideBar.greys` in `Side.swift`, and 6 points under the top row;
 - for the picked tabs (`PickedActions.swift`): the items of the tab menu in `TabBar.swift` (`TabMenu`) call
   `…Picked` instead of the one-tab call, as do the pin items in `App.swift` and `Shortcuts.swift`, and the column's
   `land` and `folderLand` in `Side.swift`;
