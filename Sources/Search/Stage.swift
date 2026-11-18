@@ -779,7 +779,7 @@ struct DragStrip: NSViewRepresentable {
             let id = ObjectIdentifier(window)
             let count = max(0, (Strip.hovered[id] ?? 0) + (on ? 1 : -1))
             Strip.hovered[id] = count == 0 ? nil : count
-            window.isMovable = count == 0
+            QuietMargins.want(window, count == 0)  // Manifold: unmovable in use too (QuietMargins.swift)
         }
 
         /// A title bar's pointer is the arrow. The strip had no say in it,
@@ -813,7 +813,7 @@ struct DragStrip: NSViewRepresentable {
             moved = true
             window.isMovable = true
             window.performDrag(with: pressed)
-            window.isMovable = Strip.hovered[ObjectIdentifier(window)] == nil
+            QuietMargins.want(window, Strip.hovered[ObjectIdentifier(window)] == nil)  // Manifold
         }
 
         /// A double-click does what a title bar's does, unless this strip

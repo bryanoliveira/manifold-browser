@@ -150,6 +150,10 @@ def setup(**prefs):
     time.sleep(1); wipe()
     for k in ["bench", "welcomed"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
     for k, v in prefs.items(): subprocess.run(["defaults", "write", SUITE, k, "-bool", "true" if v else "false"])
+    # Manifold: PROBE_ON=key,key turns those settings on too, to run a
+    # suite with fork features a test run leaves off (manifold.columnMemo).
+    for k in filter(None, os.environ.get("PROBE_ON", "").split(",")):
+        subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
 def launch():
     if os.path.exists(SOCK): os.remove(SOCK)
     before = running()

@@ -40,6 +40,7 @@ final class Browser: NSObject, ObservableObject {
     /// what is on screen never disagree.
     @Published private(set) var tabs: [Tab] = [] {
         didSet {
+            ColumnMemo.changed()  // Manifold
             arrangeGroupedTabs()
             if !selectedTabIDs.isEmpty {
                 let valid = selectedTabIDs.intersection(Set(tabs.map(\.id)))
@@ -56,10 +57,10 @@ final class Browser: NSObject, ObservableObject {
     private var selectionAnchor: Tab.ID?
     @Published private(set) var splits: [TabSplit] = [] {
         // A pair taken apart can leave a peek's tab off screen.
-        didSet { if peekTab != nil { followPeek() }; SharedPages.rowChanged(self) }
+        didSet { ColumnMemo.changed(); if peekTab != nil { followPeek() }; SharedPages.rowChanged(self) }
     }
     /// Named tab sections in the current space, in display order.
-    @Published var tabGroups: [TabGroup] = [] { didSet { SharedPages.rowChanged(self) } }  // Manifold
+    @Published var tabGroups: [TabGroup] = [] { didSet { ColumnMemo.changed(); SharedPages.rowChanged(self) } }  // Manifold
     @Published var editingGroupID: UUID?
     /// The tab on screen before the last change, and when it changed: a tab
     /// in the column opens as the button goes down (#625), so a tab carried
@@ -69,6 +70,7 @@ final class Browser: NSObject, ObservableObject {
 
     @Published var activeID: Tab.ID? {
         didSet {
+            ColumnMemo.changed()  // Manifold
             // The tab just left is the tab just looked at. Whether a tab has
             // gone unwatched long enough to sleep is counted from here, not
             // from when it was first picked.
@@ -157,8 +159,10 @@ final class Browser: NSObject, ObservableObject {
 
     var displayedTabs: [Tab] {
         guard prefs.splitView, !splits.isEmpty else { return tabs }
-        let off = pairedOff
-        return tabs.filter { !off.contains($0.id) }
+        return ColumnMemo.displayed(self) {  // Manifold: worked out once a change
+            let off = pairedOff
+            return tabs.filter { !off.contains($0.id) }
+        }
     }
 
     var visibleTabIDs: Set<Tab.ID> {
@@ -455,7 +459,7 @@ final class Browser: NSObject, ObservableObject {
     /// True between the first ⌘K and letting go of ⌘.
     var cycling = false
 
-    var active: Tab? { tabs.first { $0.id == activeID } }
+    var active: Tab? { ColumnMemo.active(self) { tabs.first { $0.id == activeID } } }  // Manifold: found once a change
     var fieldShowing: Bool { editing || active?.isBlank ?? true }
 
     /// What Return in the field will do, which the field says with its
@@ -1974,10 +1978,10 @@ final class Browser: NSObject, ObservableObject {
     /// The pins drawn as squares: those not kept as rows, and every pin
     /// while the rows are off. They come first among the pins, so a
     /// square's place in the grid is its place in the row.
-    var squarePins: [Tab] { tabs.filter { $0.pin != nil && !($0.listed && prefs.showsPinRows) } }
+    var squarePins: [Tab] { ColumnMemo.squarePins(self) { tabs.filter { $0.pin != nil && !($0.listed && prefs.showsPinRows) } } }  // Manifold
     /// The pins kept as rows, under the squares (see Tab.listed). None
     /// while the rows are off: they are drawn as squares then.
-    var listedPins: [Tab] { prefs.showsPinRows ? tabs.filter { $0.pin != nil && $0.listed } : [] }
+    var listedPins: [Tab] { prefs.showsPinRows ? ColumnMemo.listedPins(self) { tabs.filter { $0.pin != nil && $0.listed } } : [] }  // Manifold
 
     /// `listed`: as a row under the squares rather than as a square.
     func pin(_ tab: Tab, listed: Bool = false) {
@@ -5443,7 +5447,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func tabs(in group: UUID?) -> [Tab] {
-        grouping(tabs)[group] ?? []
+        ColumnMemo.grouping(self) { grouping(tabs) }[group] ?? []  // Manifold: worked out once a change
     }
 
     /// The loose tabs among `row`, by the group each is shown in (nil for
@@ -5461,7 +5465,7 @@ final class Browser: NSObject, ObservableObject {
     /// A folded group shows its name alone — and the tab you are on, if it
     /// is in there, so the page on screen always has its place in the row.
     func visibleTabs(in group: TabGroup) -> [Tab] {
-        visible(group, among: tabs(in: group.id), off: pairedOff)
+        ColumnMemo.visible(self, group) { visible(group, among: tabs(in: group.id), off: pairedOff) }  // Manifold
     }
 
     private func visible(_ group: TabGroup, among members: [Tab], off: Set<Tab.ID>) -> [Tab] {
@@ -5482,7 +5486,7 @@ final class Browser: NSObject, ObservableObject {
     var shownTabs: [Tab] {
         guard prefs.usesTabGroups else { return displayedTabs }
         let off = pairedOff
-        let buckets = grouping(tabs)
+        let buckets = ColumnMemo.grouping(self) { grouping(tabs) }  // Manifold
         return tabs.filter { $0.pin != nil && !off.contains($0.id) }
             + tabGroups.flatMap { visible($0, among: buckets[$0.id] ?? [], off: off) }
             + (buckets[nil] ?? []).filter { !off.contains($0.id) }
@@ -5494,7 +5498,7 @@ final class Browser: NSObject, ObservableObject {
         let row = displayedTabs
         guard prefs.usesTabGroups else { return row.map { ($0.id, $0) } }
         let off = pairedOff
-        let buckets = grouping(tabs)
+        let buckets = ColumnMemo.grouping(self) { grouping(tabs) }  // Manifold
         // In an open group, a tab holding no page — put away, asleep, or not
         // opened since launch — is drawn dimmed as closed, so ⌘1–9 counts
         // past it, as ⌃Tab does (#1092): ⌘1 went to a group's closed tabs

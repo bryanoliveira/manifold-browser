@@ -455,11 +455,16 @@ final class Extensions: NSObject, ObservableObject {
         let oldOrders = visibleOrders(order)
         let now = tabs.filter(seen).filter { SharedPages.isHome(browser, of: $0) }  // Manifold
         let ids = now.map(\.id)
-        let gone = order.filter { !ids.contains($0) }
+        // Manifold: looked up in sets, once, not by walking the row for each
+        // tab: a space of 1,700 tabs made each change of the row millions of
+        // comparisons.
+        let idSet = Set(ids), orderSet = Set(order)
+        let gone = order.filter { !idSet.contains($0) }
+        let elsewhere = gone.isEmpty ? [] : Set(Browsers.all.filter { $0 !== browser }.flatMap { $0.tabs.map(\.id) })
         for id in gone {
             // Moved to another window rather than closed: that window says
             // so when it takes it (see below).
-            if Browsers.all.contains(where: { $0 !== browser && $0.tabs.contains { $0.id == id } }) {
+            if elsewhere.contains(id) {
                 inTransit[id] = (key, oldOrders)
                 continue
             }
@@ -471,7 +476,10 @@ final class Extensions: NSObject, ObservableObject {
             adapters[id] = nil
             watching[id] = nil
         }
-        for tab in now where !order.contains(tab.id) {
+        // Manifold: which other window's order holds each tab, worked out
+        // once, for the tabs new here (see `from` below).
+        var heldBy: [Tab.ID: ObjectIdentifier]?
+        for tab in now where !orderSet.contains(tab.id) {
             // Kept from a peek or a small window: extensions hear of it as a
             // new tab in this window, as of any link opened into the row. The
             // windowless one they had goes without a word, as an offscreen
@@ -482,9 +490,13 @@ final class Extensions: NSObject, ObservableObject {
                 }
                 watching[tab.id] = nil
             }
+            if heldBy == nil {
+                var map: [Tab.ID: ObjectIdentifier] = [:]
+                for (other, ids) in orders where other != key { for id in ids where map[id] == nil { map[id] = other } }
+                heldBy = map
+            }
             let from = inTransit.removeValue(forKey: tab.id)
-                ?? orders.first(where: { $0.key != key && $0.value.contains(tab.id) })
-                    .map { ($0.key, visibleOrders($0.value)) }
+                ?? heldBy?[tab.id].flatMap { other in orders[other].map { (other, visibleOrders($0)) } }
             if let from, let other = windows[from.0] {
                 // From another window: a move between windows, as WebKit has it.
                 for context in contexts.values where seen(tab, for: context) {
