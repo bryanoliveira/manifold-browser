@@ -212,6 +212,10 @@ enum SettingsIndex {
               title: "One page in every window", detail: "A space's tabs are the same in every window, each page in memory once",
               more: "The window in front shows a page live; another window showing it draws its picture until you go to it. Closing a window keeps its tabs with their space. From the next launch.",
               keys: [SharedPages.key], words: ["windows", "shared tabs", "memory", "arc", "same page", "two windows"]),
+        .init(id: SharedPages.liveKey, group: "memory", icon: "play.rectangle.on.rectangle",
+              title: "Keep it live in the other window", detail: "Off, as in Arc: blurred until you go to that window, saving power and memory",
+              more: "On, the window not in front shows the page as it changes, a picture four times a second: about 2% of a core and 15 MB for each such picture, while that window can be seen.",
+              keys: [SharedPages.liveKey], words: ["blur", "arc", "live", "picture", "power", "battery"], parent: SharedPages.key),
         .init(id: "tabs.newPlace", group: "newtabs", icon: "arrow.right.to.line",
               title: "New tab position", detail: "Where a link or ⌘T's new tab goes in the row",
               more: "After current puts a link you ⌘-click right after its page; ⌘T's new tab and a page a link opens in front go at the end. Pins stay first; a link from a group stays in it.",
@@ -579,6 +583,7 @@ enum SettingsIndex {
         case "toolbar.left", "tabs.compact": return !prefs.sidebar
         case "profiles.oneWindow": return Profiles.shared.several
         case "spaces.links", SpaceStrip.key: return prefs.usesSpaces
+        case SharedPages.liveKey: return SharedPages.wanted  // Manifold
         case "updates.auto": return !ManifoldUpdates.onlyTells  // Manifold installs nothing
         case "tabs.frontBeside": return prefs.newTabPlace == .next
         case "newtab.recent": return prefs.floatingNewTab
@@ -599,6 +604,7 @@ enum SettingsIndex {
         case "sidebar.foldIcons": return "Only with the column down a side and not hidden until the edge"
         case "profiles.oneWindow": return "Only with more than one profile"
         case "spaces.links": return "Only with Spaces on"
+        case SharedPages.liveKey: return "Only with One page in every window on"
         case "updates.auto": return "Manifold tells you about upstream releases and installs nothing"
         case "sidebar.player": return "Only with titles in the sidebar"
         case "tabs.frontBeside": return "Only with New tab position on After current"

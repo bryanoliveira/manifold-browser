@@ -112,10 +112,15 @@ struct SideBar: View {
                 HStack(spacing: 0) {
                     DragStrip()
                         .frame(width: 10 + lights)
+                    // Manifold: the mode's button by the lights, the three
+                    // doors at the far end (SidebarModes.swift).
+                    Color.clear
+                        .frame(width: 26)
+                        .allowsHitTesting(false)
+                    DragStrip()
                     Color.clear
                         .frame(width: Metrics.helm)
                         .allowsHitTesting(false)
-                    DragStrip()
                 }
                 .frame(height: Metrics.strip)
             }
@@ -129,14 +134,21 @@ struct SideBar: View {
                     // The lights stacked in their band (Lights, vertical),
                     // the three doors one above the other under them.
                     Color.clear.frame(height: lightsBand)
+                    SidebarModeDoor(prefs: browser.prefs)  // Manifold
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 4)
                     Helm(browser: browser, vertical: true)
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 8)
                 } else {
                     HStack(spacing: 0) {
                         Color.clear.frame(width: lights)
-                        Helm(browser: browser)
+                        // Manifold: as Arc and Zen, the column's mode by the
+                        // lights and back, forward, reload at the far end.
+                        SidebarModeDoor(prefs: browser.prefs)
                         Spacer(minLength: 0)
+                        Helm(browser: browser)
+                            .padding(.trailing, 10)
                     }
                     .frame(height: Metrics.strip)
                 }

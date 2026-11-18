@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import WebKit
 
 // Manifold: one page in every window. A space's row belongs to the space, not
@@ -23,6 +24,14 @@ enum SharedPages {
 
     /// As it was when this run started (see above).
     static let on: Bool = Store.settings.bool(forKey: key)
+
+    /// Whether a page shown in two windows is drawn live in the one not in
+    /// front, a picture four times a second. Off, as in Arc: one picture,
+    /// blurred, taken as the page leaves, and nothing more until you go to
+    /// its window, which takes the page itself. Off saves the power and the
+    /// memory the pictures take (about 2% of a core and 15 MB a picture).
+    nonisolated static let liveKey = "manifold.sharedPages.live"
+    static var livePictures: Bool { Store.settings.bool(forKey: liveKey) }
 
     /// The switch itself, for the next launch.
     static var wanted: Bool {
@@ -245,6 +254,9 @@ final class PagePicture: NSView {
     weak var page: WKWebView?
     private var timer: Timer?
     private var taking = false
+    /// Blurred, taken once (SharedPages.livePictures off).
+    private let still = !SharedPages.livePictures
+    private var taken = false
 
     init(page: WKWebView) {
         self.page = page
@@ -252,6 +264,15 @@ final class PagePicture: NSView {
         wantsLayer = true
         layer?.contentsGravity = .resizeAspect
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        guard still else { return }
+        // What it is, over the picture, as Arc says it.
+        let note = NSTextField(labelWithString: "Open in another window. Click to show it here.")
+        note.font = .systemFont(ofSize: 13, weight: .medium)
+        note.textColor = .secondaryLabelColor
+        note.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(note)
+        NSLayoutConstraint.activate([note.centerXAnchor.constraint(equalTo: centerXAnchor),
+                                     note.centerYAnchor.constraint(equalTo: centerYAnchor)])
     }
 
     required init?(coder: NSCoder) { nil }
@@ -278,17 +299,36 @@ final class PagePicture: NSView {
     /// The page as it is now, at this view's width. Nothing while the window
     /// can't be seen, or while the last picture is still being made.
     private func take() {
-        guard !taking, let page, let window, window.occlusionState.contains(.visible), bounds.width > 0 else { return }
+        guard !taking, !(still && taken), let page, let window, window.occlusionState.contains(.visible), bounds.width > 0
+        else { return }
         taking = true
         let config = WKSnapshotConfiguration()
-        config.snapshotWidth = NSNumber(value: Double(bounds.width))
+        // A blurred one needs no detail: a third of the width, blurred.
+        config.snapshotWidth = NSNumber(value: Double(still ? bounds.width / 3 : bounds.width))
         page.takeSnapshot(with: config) { [weak self] image, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.taking = false
-                if let image { self.layer?.contents = image }
+                guard let image else { return }
+                if self.still {
+                    self.layer?.contents = PagePicture.blurred(image) ?? image
+                    self.taken = true
+                    self.stop()
+                } else {
+                    self.layer?.contents = image
+                }
             }
         }
+    }
+
+    /// A picture blurred and a little faded, as Arc draws a page that is
+    /// open in another window.
+    private static func blurred(_ image: NSImage) -> CGImage? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cg)
+        let blur = input.clampedToExtent().applyingGaussianBlur(sigma: 12).cropped(to: input.extent)
+        let faded = blur.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0.6, kCIInputBrightnessKey: 0.04])
+        return CIContext().createCGImage(faded, from: input.extent)
     }
 
     override func mouseDown(with event: NSEvent) {
