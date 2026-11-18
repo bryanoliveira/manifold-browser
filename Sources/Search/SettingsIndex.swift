@@ -231,6 +231,11 @@ enum SettingsIndex {
         .init(id: "tabs.newAfterLast", group: "newtabs", icon: "plus.rectangle.on.rectangle",
               title: "Leave a new tab when the last tab closes", detail: "Otherwise you land on a pinned tab",
               keys: ["tabs.newAfterLast"], words: ["last tab"]),
+        // Manifold (CloseToNewTab.swift).
+        .init(id: CloseToNewTab.key, group: "newtabs", icon: "plus.square.dashed",
+              title: "Closing a tab with nothing to go back to opens a new tab", detail: "Otherwise you land on the tab beside it",
+              more: "Its Split View partner, the tab before it when the switch below says so, and the tab whose link opened it still come first.",
+              keys: [CloseToNewTab.key], words: ["close", "new tab", "neighbour", "next tab", "arc", "zen"]),
         .init(id: "tabs.closeGoesBack", group: "newtabs", icon: "arrow.uturn.backward",
               title: "Closing a tab goes back to the one before", detail: "Otherwise you land on the tab beside it",
               more: "The tab you viewed last in this space, as ⌃Tab would take you. The other half of a Split View stays first.",

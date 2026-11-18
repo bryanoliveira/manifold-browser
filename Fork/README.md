@@ -76,6 +76,11 @@ and how to bring in upstream's updates.
   carried. A page opened from it gets its own row, first under it. ⌘W on it with no other tab beside it leaves it
   there, where upstream closed the window (Settings › Tabs › The New Tab row is the new tab, on by default;
   `NewTabRow.swift`, `Tests/new_tab_row.py`).
+- **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
+  it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
+  upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
+  beside it (Settings › Tabs › Closing a tab with nothing to go back to opens a new tab, on by default;
+  `CloseToNewTab.swift`, `Tests/close_to_new_tab.py`).
 - **Tabs wear their space's colour.** In a space with a colour, the live tab, the tab under the pointer, the pinned
   squares and the live square take the same faint share of it as the column does, so they keep their contrast
   without turning grey in every space (`TintedGreys.swift`). The column has a little more room under its top row.
@@ -218,6 +223,8 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   empty tab out of the rows and counts moves among all the tabs, `SideRow.closable` leaves out the cross, the
   button calls `newTab`; one line at the start of `Browser.close`; the setting in `SettingsIndex.swift` and
   `Settings.swift`;
+- for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
+  setting in `SettingsIndex.swift` and `Settings.swift`;
 - for the tinted greys (`TintedGreys.swift`): `SideBar.greys` in `Side.swift`, and 6 points under the top row;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;

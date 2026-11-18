@@ -52,6 +52,9 @@ enum ManifoldDefaults {
         "manifold.launchBlank": true,
         // The New Tab row stands for the empty tab (NewTabRow.swift).
         "manifold.newTabRow": true,
+        // Closing a tab with nothing to go back to opens a new tab
+        // (CloseToNewTab.swift).
+        "manifold.closeToNewTab": true,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
     ]

@@ -4693,7 +4693,8 @@ final class Browser: NSObject, ObservableObject {
             let back = tabBefore(tab)
             let before = prefs.closeGoesBack || tab.page != nil ? back
                 : back.flatMap { $0.id == tab.opener ? $0 : nil }
-            select(partner ?? before ?? tabs[min(index, tabs.count - 1)])
+            CloseToNewTab.land(partner ?? before ?? CloseToNewTab.ancestor(of: tab, in: self),  // Manifold: else a new tab
+                               neighbour: tabs[min(index, tabs.count - 1)], closed: tab, in: self)
         }
         rememberSession()
     }

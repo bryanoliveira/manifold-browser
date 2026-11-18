@@ -577,6 +577,9 @@ struct SettingsPanel: View {
             Switch(on: Binding(get: { Store.settings.bool(forKey: NewTabRow.key) },
                                set: { Store.settings.set($0, forKey: NewTabRow.key); prefs.objectWillChange.send() }))
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
+        case CloseToNewTab.key:  // Manifold
+            Switch(on: Binding(get: { Store.settings.bool(forKey: CloseToNewTab.key) },
+                               set: { Store.settings.set($0, forKey: CloseToNewTab.key); prefs.objectWillChange.send() }))
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
