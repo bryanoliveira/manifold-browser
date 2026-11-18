@@ -226,7 +226,7 @@ struct SideBar: View {
         .animation(Motion.quick, value: browser.player?.id)
         .animation(Motion.glide, value: browser.activeID)
         .animation(Motion.glide, value: browser.editingTab)
-        .animation(Motion.settle, value: browser.tabs.map(\.id))
+        .animation(Motion.settle, value: ColumnMemo.order(browser))  // Manifold: worked out once a change
         .animation(Motion.settle, value: browser.pinnedCount)
         // The last square made the first row changes nothing in the row's
         // order; only how many of each there are.
@@ -512,15 +512,14 @@ struct SideBar: View {
     /// up the same way, with a few points to spare: what decides whether
     /// they scroll.
     private var rowsHeight: CGFloat {
-        let displayed = browser.displayedTabs
         let listed = browser.listedPins.count
-        let ungrouped = displayed.filter { $0.pin == nil && (!prefs.usesTabGroups || browser.group(of: $0) == nil) }.count
+        let ungrouped = looseTabs.count  // Manifold: worked out once a change (ColumnMemo)
         let listBlock = listedHeight(listed)
             + (showsLine(kept: keptCount, listed: listed, loose: ungrouped) ? KeepLine.height + SideBar.gap : 0)
         let grouped = prefs.usesTabGroups ? browser.tabGroups.map { browser.visibleTabs(in: $0) } : []
         let rows = prefs.usesTabGroups
-            ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil } + grouped.flatMap { $0 }
-            : displayed.filter { $0.pin == nil }
+            ? looseTabs + grouped.flatMap { $0 }
+            : browser.displayedTabs.filter { $0.pin == nil }
         // A split is a line for each page (see SplitTabItem): the lines
         // past the first.
         let pairs = rows.reduce(0) { $0 + max(0, (browser.split(for: $1)?.tabs.count ?? 1) - 1) }
@@ -596,7 +595,9 @@ struct SideBar: View {
 
     private var pinnedTabs: [Tab] { browser.squarePins }
     private var looseTabs: [Tab] {
-        browser.displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || browser.group(of: $0) == nil) }
+        ColumnMemo.loose(browser) {  // Manifold: worked out once a change
+            browser.displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || browser.group(of: $0) == nil) }
+        }
     }
 
     /// The line between what is kept and what comes and goes, with the

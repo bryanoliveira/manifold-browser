@@ -749,7 +749,7 @@ final class Tab: ObservableObject, Identifiable {
     /// at the head of the row and gives up its title for that letter — which
     /// is all you need for the five or six pages you keep open all day.
     @Published var pin: String? {
-        didSet { if pin == nil, oldValue != nil { letGo = Date() } }
+        didSet { if pin == nil, oldValue != nil { letGo = Date() }; ColumnMemo.changed() }  // Manifold: ColumnMemo
     }
     /// For a pin, the page it was pinned at: a double-click on it goes back
     /// there (Browser.goHome).
@@ -768,14 +768,14 @@ final class Tab: ObservableObject, Identifiable {
     /// way: put down by ⌘W, the same in every window, never in a group.
     /// Drawn as a square while Settings › Tabs › Pinned rows is off, or
     /// with the tabs across the top.
-    @Published var listed = false
+    @Published var listed = false { didSet { ColumnMemo.changed() } }  // Manifold: ColumnMemo
     /// For a pinned row, the folder among the rows that holds it (see
     /// PinFolders.swift). Set when the row is built, from pins.json.
     var pinFolder: UUID?
 
     /// The group that holds this ordinary tab in the sidebar.
     @Published var groupID: UUID? {
-        didSet { if groupID == nil, oldValue != nil { letGo = Date() } }
+        didSet { if groupID == nil, oldValue != nil { letGo = Date() }; ColumnMemo.changed() }  // Manifold: ColumnMemo
     }
 
     /// A name you gave it, in place of whatever the page calls itself. It

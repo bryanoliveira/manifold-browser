@@ -39,9 +39,14 @@ enum ForkBench {
             // What one thing costs the main thread, for a column with many
             // rows. "measure" starts a clock on every pass of the run loop and
             // does `op`; "measured", a moment later, stops it and says each
-            // pass in ms and how many rows were drawn again. `op`: "select"
-            // (the tab at `index` of the row), "open" (a new tab), "switch" (to
-            // the space at `index`, from 1), "idle" (nothing).
+            // pass in ms (with how many passed 16 ms) and how many rows were
+            // drawn again. `op`: "select" (the tab at `index` of the row),
+            // "open" (a new tab), "close" (a loose tab), "fold" (the group
+            // named `name`, folded or opened), "scroll" (the column, down and
+            // back), "hover" (the pointer down the rows), "switch" (to the
+            // space at `index`, from 1), "idle" (nothing). Scroll and hover
+            // count as use of the window, as their events would
+            // (QuietMargins.swift).
             measuring?.stop()
             let clock = LoopClock()
             measuring = clock
@@ -54,6 +59,46 @@ enum ForkBench {
                 if browser.tabs.indices.contains(at) { browser.select(browser.tabs[at]) }
             case "open": browser.newTab()
             case "switch": browser.switchSpace(index: (request["index"] as? Int ?? 1) - 1)
+            case "close":
+                // The first tab in no group and not pinned, as ⌘W on it.
+                if let tab = browser.tabs.first(where: { $0.pin == nil && $0.groupID == nil && $0.id != browser.activeID }) {
+                    browser.close(tab)
+                }
+            case "fold":
+                if let group = browser.tabGroups.first(where: { $0.name == request["name"] as? String }) {
+                    browser.toggleTabGroup(group.id)
+                }
+            case "scroll":
+                QuietMargins.used()  // as the scroll's own events would
+                // The column scrolled down 30 steps of 40 points and back, one
+                // step a frame, as a trackpad does.
+                if let scroll = window(of: browser).flatMap(columnScroll) {
+                    var step = 0
+                    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
+                        MainActor.assumeIsolated {
+                            QuietMargins.used()
+                            let clip = scroll.contentView
+                            let y = clip.bounds.origin.y + (step < 30 ? 40 : -40)
+                            clip.scroll(to: NSPoint(x: 0, y: max(0, y)))
+                            scroll.reflectScrolledClipView(clip)
+                            step += 1
+                            if step == 60 { timer.invalidate() }
+                        }
+                    }
+                }
+            case "hover":
+                QuietMargins.used()  // as the pointer's own events would
+                // The pointer drawn down the rows on screen, one a frame.
+                let ids = browser.tabs.map(\.id).filter { Bench.hoverRows[$0] != nil }
+                var step = 0
+                Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { timer in
+                    MainActor.assumeIsolated {
+                        QuietMargins.used()
+                        if step > 0, step - 1 < ids.count { Bench.hoverRows[ids[step - 1]]?(false) }
+                        if step < ids.count { Bench.hoverRows[ids[step]]?(true) } else { timer.invalidate() }
+                        step += 1
+                    }
+                }
             default: break
             }
             return ["callMs": (CFAbsoluteTimeGetCurrent() - started) * 1000, "tabs": browser.tabs.count]
@@ -61,7 +106,10 @@ enum ForkBench {
             guard let clock = measuring else { return ["error": "measure first"] }
             clock.stop()
             measuring = nil
-            return ["passes": LoopClock.summary(clock.unmarked + clock.marked), "bodies": Bench.bodies, "tabs": browser.tabs.count]
+            let passes = clock.unmarked + clock.marked
+            var summary = LoopClock.summary(passes)
+            summary["over16"] = Double(passes.filter { $0 > 16 }.count)
+            return ["passes": summary, "bodies": Bench.bodies, "tabs": browser.tabs.count]
         case "pingroup":
             // A tab group, by its name, made a folder of pinned rows; "all" every one.
             if request["name"] as? String == "all" { browser.pinEveryGroupAsFolder() }
@@ -169,6 +217,20 @@ enum ForkBench {
     private static func hosts(_ browser: Browser, in view: NSView?) -> Bool {
         guard let view, let page = browser.active?.built else { return false }
         return page.isDescendant(of: view)
+    }
+
+    private static func window(of browser: Browser) -> NSWindow? { browser.window }
+
+    /// The column's scroll view: the tallest one on the window's left side.
+    private static func columnScroll(_ window: NSWindow) -> NSScrollView? {
+        var found: [NSScrollView] = []
+        func walk(_ view: NSView) {
+            if let scroll = view as? NSScrollView, !(scroll.documentView is NSTextView) { found.append(scroll) }
+            view.subviews.forEach(walk)
+        }
+        if let content = window.contentView { walk(content) }
+        let left = found.filter { $0.convert($0.bounds, to: nil).minX < 40 }
+        return left.max { $0.documentView?.frame.height ?? 0 < $1.documentView?.frame.height ?? 0 }
     }
 
     private static func pictureCount(in view: NSView?) -> Int {
