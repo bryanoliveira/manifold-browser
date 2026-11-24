@@ -80,5 +80,25 @@ enum ManifoldDefaults {
     static func register(on store: UserDefaults) {
         guard !Store.testing else { return }
         store.register(defaults: values)
+        carryOverExtensionSites(in: store)
+    }
+
+    /// Where each extension runs was the fork's own until upstream's came
+    /// (ExtensionSiteAccess.swift). A choice saved the fork's way
+    /// ("manifold.extensionSites.<id>") is written once as upstream's, so
+    /// an extension kept to some sites stays so: "on specific sites" and
+    /// "when you click it" become upstream's Some sites and On click, with
+    /// the same sites. Upstream has no list of sites never to run on.
+    static func carryOverExtensionSites(in store: UserDefaults) {
+        let prefix = "manifold.extensionSites."
+        for (key, value) in store.dictionaryRepresentation() where key.hasPrefix(prefix) {
+            let id = String(key.dropFirst(prefix.count))
+            defer { store.removeObject(forKey: key) }
+            guard store.object(forKey: "extensions.sites.\(id)") == nil,
+                  let old = value as? [String: Any], let access = old["access"] as? String else { continue }
+            let mode = access == "some" ? "some" : access == "click" ? "click" : nil
+            guard let mode else { continue }
+            store.set(["mode": mode, "hosts": old["sites"] as? [String] ?? []], forKey: "extensions.sites.\(id)")
+        }
     }
 }

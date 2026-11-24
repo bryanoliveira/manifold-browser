@@ -152,7 +152,9 @@ The fork once had its own version of these. Upstream now has them, so the fork u
 
 - the Zen import (spaces, pinned tabs, folders, Essentials and open tabs), since upstream 1.0.16;
 - Handoff, both ways (Settings › General);
-- where each extension runs (Settings › Extensions, an extension's Runs on menu);
+- where each extension runs (Settings › Extensions, an extension's Runs on menu). A choice saved the fork's way is
+  carried over once, at launch (`ManifoldDefaults.carryOverExtensionSites`). Upstream has no list of sites an
+  extension never runs on;
 - the menu for several picked tabs;
 - the column's greys taking a space's colour.
 

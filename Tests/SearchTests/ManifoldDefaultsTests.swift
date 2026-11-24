@@ -46,3 +46,23 @@ final class ManifoldPinRowsTests: XCTestCase {
         XCTAssertFalse(ManifoldDefaults.pinsRows(prefs, testing: false), "every pin a square with the rows off")
     }
 }
+
+/// The fork's saved site choices become upstream's, once (ManifoldDefaults).
+final class ExtensionSitesCarryOverTests: XCTestCase {
+    func testSomeAndClickCarryOverAndAllIsDropped() throws {
+        let name = "manifold.carryover.test.\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(["access": "some", "sites": ["youtube.com"], "never": []], forKey: "manifold.extensionSites.a")
+        store.set(["access": "click", "sites": ["x.com"], "never": []], forKey: "manifold.extensionSites.b")
+        store.set(["access": "all", "sites": [], "never": ["bank.com"]], forKey: "manifold.extensionSites.c")
+        store.set(["mode": "click", "hosts": []], forKey: "extensions.sites.d")
+        store.set(["access": "some", "sites": ["y.com"], "never": []], forKey: "manifold.extensionSites.d")
+        ManifoldDefaults.carryOverExtensionSites(in: store)
+        XCTAssertEqual(SiteAccess.of("a", in: store), SiteAccess(mode: .some, hosts: ["youtube.com"]))
+        XCTAssertEqual(SiteAccess.of("b", in: store), SiteAccess(mode: .click, hosts: ["x.com"]))
+        XCTAssertNil(store.object(forKey: "extensions.sites.c"), "all sites is upstream's default")
+        XCTAssertEqual(SiteAccess.of("d", in: store).mode, .click, "a choice made upstream's way stays")
+        for id in ["a", "b", "c", "d"] { XCTAssertNil(store.object(forKey: "manifold.extensionSites.\(id)"), id) }
+    }
+}
