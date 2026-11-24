@@ -176,7 +176,13 @@ extension Browser {
         // With the last window closed (`shut`) nothing is on screen.
         if !shut, visibleTabIDs.contains(tab.id) { return "on screen" }
         if SharedPages.shownElsewhere(tab, by: self) { return "on screen in another window" }  // Manifold
-        if tab.pin != nil, !FolderPinSleep.sleeps(tab, in: self), let kept = pinKept(tab) { return kept }  // Manifold: rows in folders sleep
+        if tab.pin != nil, tab.keepsPinAwake { return "kept awake for this pin" }
+        if tab.pin != nil {
+            if mayNotify(tab) { return "pinned, and its site may send notifications" }
+            if tab.pinFolder != nil, !FolderPinSleep.on, !shut, tabs.contains(where: { $0 === tab }) {
+                return "pinned in a folder"
+            }
+        }
         if tab.bench { return "a bench tab" }
         if tab.isBlank { return "blank" }
         if tab.asleep { return "already asleep" }
@@ -197,14 +203,6 @@ extension Browser {
         } else {
             if on { prefs.awakeSites.insert(host) } else { prefs.awakeSites.remove(host) }
         }
-    }
-
-    /// Why a pin stays awake: always in the space on screen; in one you
-    /// aren't in, or with the last window closed, only while its site may
-    /// send notifications.
-    private func pinKept(_ tab: Tab) -> String? {
-        guard shut || parked.values.contains(where: { $0.tabs.contains { $0 === tab } }) else { return "pinned" }
-        return mayNotify(tab) ? "pinned, and its site may send notifications" : nil
     }
 
     /// Whether the site on the tab is allowed to send notifications (see

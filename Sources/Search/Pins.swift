@@ -29,6 +29,7 @@ struct PinDef: Codable, Equatable {
     /// nil at the top of them. Written only when it is in one, so the file
     /// is unchanged for anyone with no folders.
     var folder: UUID? = nil
+    var keepAwake: Bool? = nil
 }
 
 @MainActor

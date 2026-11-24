@@ -82,6 +82,18 @@ final class TabCloseTests: XCTestCase {
         XCTAssertEqual(browser.activeID, b.id)
     }
 
+    func testClosingBackgroundPinUnloadsThenRemovesIt() {
+        let (pin, _, current) = viewedBAC()
+        browser.pin(pin, listed: true)
+        browser.closeTab(pin)
+        XCTAssertTrue(pin.asleep)
+        XCTAssertNotNil(pin.pin)
+        XCTAssertEqual(browser.activeID, current.id)
+        browser.closeTab(pin)
+        XCTAssertFalse(browser.tabs.contains { $0 === pin })
+        XCTAssertEqual(browser.activeID, current.id)
+    }
+
     func testOrderInTheRowDoesNotMatter() {
         let (a, b, c) = viewedBAC()
         browser.move(c, to: 1)

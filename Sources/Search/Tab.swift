@@ -752,11 +752,16 @@ final class Tab: ObservableObject, Identifiable {
     /// at the head of the row and gives up its title for that letter — which
     /// is all you need for the five or six pages you keep open all day.
     @Published var pin: String? {
-        didSet { if pin == nil, oldValue != nil { letGo = Date() }; ColumnMemo.changed() }  // Manifold: ColumnMemo
+        didSet {
+            if pin == nil, oldValue != nil { letGo = Date(); keepsPinAwake = false }
+            ColumnMemo.changed()
+        }  // Manifold: ColumnMemo
     }
     /// For a pin, the page it was pinned at: a double-click on it goes back
     /// there (Browser.goHome).
     var home: URL?
+    /// Only this pin is exempt from automatic sleep.
+    @Published var keepsPinAwake = false
     /// For a pin, which of the pins it is, in every window (see Pins.swift).
     var pinID: UUID?
     /// For a pin, one every space shows (see Pins.shared). Set when the row

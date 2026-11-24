@@ -743,11 +743,11 @@ struct SideBar: View {
                         if icons {
                             IconTile(browser: browser, prefs: prefs, tab: tab,
                                      live: tab.id == browser.activeID, pill: pill,
-                                     close: { browser.close(tab) })
+                                     close: { browser.closeTab(tab) })
                         } else {
                             SideRow(browser: browser, prefs: prefs, tab: tab,
                                     live: tab.id == browser.activeID, pill: pill,
-                                    close: { browser.close(tab) })
+                                    close: { browser.closeTab(tab) })
                                 .padding(.leading, CGFloat(depth) * PinFolderHeading.indent)
                         }
                     }
@@ -845,11 +845,11 @@ struct SideBar: View {
                     if icons {
                         IconTile(browser: browser, prefs: prefs, tab: tab,
                                  live: tab.id == browser.activeID, pill: pill,
-                                 close: { browser.close(tab) })
+                                 close: { browser.closeTab(tab) })
                     } else {
                         SideRow(browser: browser, prefs: prefs, tab: tab,
                                 live: tab.id == browser.activeID, pill: pill,
-                                close: { browser.close(tab) })
+                                close: { browser.closeTab(tab) })
                     }
                 }
                     .modifier(Carried(index: index, steps: pinSteps, vertical: true,
@@ -1318,6 +1318,7 @@ private struct PinSquare: View, Equatable {
         }
         .frame(width: scale * 16 / 34, height: scale * 16 / 34)
         .frame(width: width, height: height)
+        .overlay(alignment: .bottomLeading) { if tab.keepsPinAwake { AwakePinIndicator().padding(2) } }
         .background {
             Group {
                 if live {
@@ -1362,10 +1363,9 @@ private struct PinSquare: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
-        // Put down, like ⌘W: close() is what knows a pin isn't removed.
-        .overlay { MiddleClick { browser.close(tab) } }
+        .overlay { MiddleClick { browser.closeTab(tab) } }
         .onHover { hovering = $0 }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
         .help(tab.label)
         .animation(nil, value: hovering)
         .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -1450,8 +1450,7 @@ private struct SideRow: View, Equatable {
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.showsAddress) : nil }
     private var atRest: Bool { rest != nil }
-    /// A pin already put down has nothing left to put down: no minus (#1050).
-    private var closable: Bool { (tab.pin == nil || !tab.asleep) && !NewTabRow.standsFor(tab, in: browser) }  // Manifold
+    private var closable: Bool { !NewTabRow.standsFor(tab, in: browser) }  // Manifold
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something.
@@ -1475,6 +1474,7 @@ private struct SideRow: View, Equatable {
                         Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: prefs.roomyTabs ? 17 : 15,
                              dim: putAway)
                     }
+                    if tab.keepsPinAwake { AwakePinIndicator() }
                     if tab.bench {
                         // A script's tab, not yours.
                         Image(systemName: "flask")
@@ -1559,10 +1559,7 @@ private struct SideRow: View, Equatable {
             if !editing {
                 ZStack {
                     if hovering && closable {
-                        // A pinned row is put down, not closed (see
-                        // Browser.close), and says so, as Arc's does; so is
-                        // a grouped tab's page while it is open (closeTab).
-                        Image(systemName: tab.pin != nil || (putsAway && !tab.asleep) ? "minus" : "xmark")
+                        Image(systemName: (tab.pin != nil || putsAway) && !tab.asleep ? "minus" : "xmark")
                             .font(.system(size: 8, weight: .semibold))
                             .foregroundStyle(Palette.muted)
                             .frame(width: 15, height: 15)

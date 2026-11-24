@@ -10,8 +10,7 @@ second space. Then the setting is turned on and the probe relaunched. Checked:
 - the second space is left as it is until it is on screen, then its group is
   a folder too;
 - after another relaunch, still folders, and groups stay off;
-- a row in a folder, opened and then left, sleeps; a pinned row outside any
-  folder stays awake, as upstream keeps pins.
+- an unmarked pin sleeps after being left, both inside and outside a folder.
 """
 import json
 import os
@@ -113,7 +112,7 @@ def main():
         out = sv.cmd({"do": "sleep", "id": inside}); time.sleep(0.4)
         t.ok("a row in a folder, left, sleeps", out.get("asleep") is True, out)
         out = sv.cmd({"do": "sleep", "id": outside}); time.sleep(0.4)
-        t.ok("a pinned row outside any folder stays awake", out.get("asleep") is False and "pinned" in str(out.get("said")), out)
+        t.ok("an unmarked pinned row outside any folder sleeps", out.get("asleep") is True, out)
     finally:
         sv.finish()
         t.done()

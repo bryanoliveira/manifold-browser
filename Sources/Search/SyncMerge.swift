@@ -202,6 +202,7 @@ struct SyncedPin: Codable, Equatable {
     var home: String
     var name: String?
     var listed: Bool?
+    var keepAwake: Bool? = nil
 }
 
 /// A bookmark or a folder (no url), without its place: the folder that
@@ -280,7 +281,7 @@ enum SyncItems {
         var out: [String: String] = [:]
         func add(_ defs: [PinDef], _ space: String) {
             for def in defs {
-                out[pinKey(space, def.id)] = SyncMerge.text(SyncedPin(letter: def.letter, home: def.home, name: def.name, listed: def.listed))
+                out[pinKey(space, def.id)] = SyncMerge.text(SyncedPin(letter: def.letter, home: def.home, name: def.name, listed: def.listed, keepAwake: def.keepAwake))
                 out[pinTitle(def.id)] = base[pinTitle(def.id)] ?? SyncMerge.text(def.title)
             }
             if !defs.isEmpty { out[pinOrder(space)] = SyncMerge.text(defs.map(\.id.uuidString)) }
@@ -310,7 +311,7 @@ enum SyncItems {
                 guard let id = UUID(uuidString: text), let pin = found[text] else { return nil }
                 let title = live[pinTitle(id)].flatMap { SyncMerge.value(String.self, $0) }
                     ?? known.first { $0.id == id }?.title ?? pin.home
-                return PinDef(id: id, letter: pin.letter, home: pin.home, title: title, name: pin.name, listed: pin.listed)
+                return PinDef(id: id, letter: pin.letter, home: pin.home, title: title, name: pin.name, listed: pin.listed, keepAwake: pin.keepAwake)
             }
         }
         let shared = defs(sharedSpace, fallback: localShared)

@@ -326,6 +326,7 @@ private struct SplitTabHalf: View {
                     Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 15 : 13, dim: tab.asleep)
                         .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
                 }
+                if tab.keepsPinAwake { AwakePinIndicator() }
                 if tab.shy {
                     Image(systemName: "eye.slash")
                         .font(.system(size: 9))

@@ -3,9 +3,7 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// Pins in a space you aren't in sleep after the usual wait, except a pin
-/// whose site may send notifications; pins in the space on screen stay
-/// awake as before (#569). In a test world of its own, nothing shown.
+/// An idle pin follows the sleep timer unless kept awake by the user or its site.
 @MainActor
 final class PinSleepTests: XCTestCase {
     private var browser: Browser!
@@ -47,17 +45,40 @@ final class PinSleepTests: XCTestCase {
         browser.parked[UUID()] = Parked(tabs: tabs, active: nil)
     }
 
-    func testPinInTheSpaceOnScreenStaysAwake() {
+    func testUnmarkedBackgroundPinInCurrentSpaceCanSleep() {
         let here = pin(site)
         browser.prepare(here)
         browser.insert(here, at: browser.tabs.count)
-        XCTAssertEqual(browser.awake(because: here), "pinned")
+        XCTAssertNil(browser.awake(because: here))
     }
 
     func testPinInAnotherSpaceMaySleep() {
         let away = pin(site)
         park([away])
         XCTAssertNil(browser.awake(because: away), "Nothing should keep a parked pin awake")
+    }
+
+    func testKeepingOnePinAwakeDoesNotKeepAnotherAtTheSameAddressAwake() {
+        let kept = pin(site), other = pin(site)
+        park([kept, other])
+        kept.keepsPinAwake = true
+        XCTAssertEqual(browser.awake(because: kept), "kept awake for this pin")
+        XCTAssertNil(browser.awake(because: other))
+        kept.keepsPinAwake = false
+        XCTAssertNil(browser.awake(because: kept))
+    }
+
+    func testKeptPinRestoresItsFlagAndClearsItWhenUnpinned() {
+        let tab = pin(site)
+        browser.prepare(tab)
+        browser.insert(tab, at: browser.tabs.count)
+        browser.setPinAwake(tab, true)
+        let id = tab.pinID
+        XCTAssertEqual(Pins.defs(browser.spaceID).first { $0.id == id }?.keepAwake, true)
+        let restored = browser.reconcilePins([], space: browser.spaceID)
+        XCTAssertEqual(restored.first { $0.pinID == id }?.keepsPinAwake, true)
+        browser.unpin(tab)
+        XCTAssertFalse(tab.keepsPinAwake)
     }
 
     func testPinWhoseSiteMayNotifyStaysAwake() {

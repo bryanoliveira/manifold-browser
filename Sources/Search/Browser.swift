@@ -2097,6 +2097,7 @@ final class Browser: NSObject, ObservableObject {
             newPin.pinID = pinID
             newPin.listed = listed
             newPin.everywhere = everywhere
+            newPin.keepsPinAwake = tab.keepsPinAwake
             newPin.pinFolder = tab.pinFolder
             newPin.name = tab.name
             newPin.go(to: home)
@@ -2168,6 +2169,13 @@ final class Browser: NSObject, ObservableObject {
     func endPinEdit() {
         guard editingPin != nil else { return }
         editingPin = nil
+        writeSession(now: true)
+    }
+
+    func setPinAwake(_ tab: Tab, _ on: Bool) {
+        guard tab.pin != nil else { return }
+        tab.keepsPinAwake = on
+        if on { _ = tab.wake() }
         writeSession(now: true)
     }
 
@@ -3205,7 +3213,8 @@ final class Browser: NSObject, ObservableObject {
             return PinDef(id: tab.pinID ?? UUID(), letter: letter,
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.title, name: tab.name, listed: tab.listed ? true : nil,
-                          folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil)
+                          folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
+                          keepAwake: tab.keepsPinAwake ? true : nil)
         }
     }
 
@@ -3242,6 +3251,7 @@ final class Browser: NSObject, ObservableObject {
             if tab.pin != def.letter { tab.pin = def.letter }
             if tab.name != def.name { tab.name = def.name }
             if tab.listed != (def.listed == true) { tab.listed = def.listed == true }
+            if tab.keepsPinAwake != (def.keepAwake == true) { tab.keepsPinAwake = def.keepAwake == true }
             tab.pinFolder = def.folder
             tab.home = URL(string: def.home)
             out.append(tab)
@@ -4527,7 +4537,15 @@ final class Browser: NSObject, ObservableObject {
     /// Close Tabs Below, Clear, Close Group) and every close the browser
     /// makes on its own still closes with close(_:).
     func closeTab(_ tab: Tab) {
-        if putsAway(tab) { putAway(tab) } else { close(tab) }
+        if tab.pin != nil && tab.asleep && batching == nil {
+            guard tabs.contains(where: { $0 === tab }) else { return }
+            unpin(tab)
+            close(tab)
+        } else if putsAway(tab) {
+            putAway(tab)
+        } else {
+            close(tab)
+        }
     }
 
     /// Whether Close Tab puts this tab away rather than closing it: a page
@@ -4605,13 +4623,13 @@ final class Browser: NSObject, ObservableObject {
 
         // A pinned tab is not closed by ⌘W — it is put down. The letter keeps
         // its place, the page is let go, and you land on whatever you were
-        // looking at before. Only Unpin takes it out of the row.
+        // looking at before. An explicit close on its sleeping row goes through closeTab(_:).
         if tab.pin != nil {
             // Put down is also gone home with Settings › Tabs › Pins stay on
             // their site, as Arc's pins are: the pin wakes on the page it was
             // pinned at, not wherever its links had taken it.
             tab.rest(at: prefs.pinsGoHome || prefs.pinsPeek ? tab.home : nil)
-            leave(tab)
+            if activeID == tab.id { leave(tab) }
             writeSession(now: true)
             return
         }
@@ -5841,6 +5859,7 @@ final class Browser: NSObject, ObservableObject {
         // there; with no home, the page it was pinned at would become
         // wherever this swap went; and a pin every space shows would be
         // written back as this space's own (see writeSession).
+        fresh.keepsPinAwake = tab.keepsPinAwake
         fresh.pinID = tab.pinID
         fresh.home = tab.home
         fresh.everywhere = tab.everywhere

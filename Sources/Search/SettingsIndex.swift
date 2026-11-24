@@ -240,7 +240,7 @@ enum SettingsIndex {
               more: "A space's groups become folders the first time it is on screen: same name, same order, folded if the group was. Nothing is closed or loaded. Turned off, groups come back and the folders made stay folders.",
               keys: [GroupsAsFolders.key], words: ["groups", "folders", "tab groups", "arc", "zen"]),
         .init(id: FolderPinSleep.key, group: "newtabs", icon: "moon.zzz",
-              title: "Pinned rows in folders sleep", detail: "Like other tabs, after the same wait. Other pins stay awake",
+              title: "Pinned rows in folders sleep", detail: "Use the tab sleep timer for folder rows unless you mark the pin to stay awake",
               keys: [FolderPinSleep.key], words: ["sleep", "folders", "pinned", "memory"]),
         // Manifold (CloseToNewTab.swift).
         .init(id: CloseToNewTab.key, group: "newtabs", icon: "plus.square.dashed",

@@ -773,6 +773,7 @@ private struct TabPill: View, Equatable {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
+                .overlay(alignment: .bottomLeading) { if tab.keepsPinAwake { AwakePinIndicator() } }
             } else {
                 loose
             }
@@ -1517,6 +1518,17 @@ struct TabAddressField: NSViewRepresentable {
     }
 }
 
+struct AwakePinIndicator: View {
+    var body: some View {
+        Image(systemName: "cup.and.saucer.fill")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(Palette.muted)
+            .accessibilityLabel("Keep this pin awake")
+            .help("Keep this pin awake is on")
+            .allowsHitTesting(false)
+    }
+}
+
 /// What a right-click on any tab offers, wherever the tab is drawn.
 struct TabMenu: View {
     @ObservedObject var browser: Browser
@@ -1594,6 +1606,9 @@ struct TabMenu: View {
             } else {
                 Button("Change Letter") { browser.editLetter(tab) }
             }
+            Toggle("Keep This Pin Awake", isOn: Binding(
+                get: { tab.keepsPinAwake }, set: { browser.setPinAwake(tab, $0) }
+            ))
             Button("Replace Pinned Page with Current URL") { browser.rehome(tab) }
                 .disabled(!tab.isWeb || tab.home.map { Browser.samePage($0, tab.address) } ?? false)
             if browser.prefs.showsSharedPins {

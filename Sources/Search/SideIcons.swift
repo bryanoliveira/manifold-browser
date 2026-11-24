@@ -150,6 +150,7 @@ struct IconTile: View {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
+        .overlay(alignment: .bottomLeading) { if tab.keepsPinAwake { AwakePinIndicator().padding(2) } }
         .overlay(alignment: .bottomTrailing) {
             if speaker { CornerSpeaker(tab: tab) }
         }
