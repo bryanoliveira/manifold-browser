@@ -192,7 +192,7 @@ if [ "$STEP" = "devtools" ]; then
   exit 0
 fi
 
-swift build "${SWIFTFLAGS[@]}" --product Manifold
+swift build "${SWIFTFLAGS[@]}" --product Search
 BINARY="$(swift build "${SWIFTFLAGS[@]}" --show-bin-path)/Search"
 [ "$(lipo -archs "$BINARY")" = "$ARCH" ] || { echo "$BINARY is not a $ARCH binary" >&2; exit 1; }
 
@@ -428,9 +428,9 @@ if [ -f "Search.provisionprofile" ]; then
   profile_has() { /usr/libexec/PlistBuddy -c "Print :Entitlements:$1" "$PROFILE_PLIST" >/dev/null 2>&1; }
   if /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.icloud-container-identifiers" "$PROFILE_PLIST" 2>/dev/null \
       | grep -q "iCloud.io.szero.manifold"; then
-    ENTITLEMENTS="build/Manifold.icloud.entitlements"
+    ENTITLEMENTS="build/Search.icloud.entitlements"
     mkdir -p build
-    cp "Manifold.icloud.entitlements" "$ENTITLEMENTS"
+    cp "Search.icloud.entitlements" "$ENTITLEMENTS"
     for key in com.apple.developer.icloud-container-environment com.apple.developer.aps-environment; do
       profile_has "$key" || /usr/libexec/PlistBuddy -c "Delete :$key" "$ENTITLEMENTS" >/dev/null
     done

@@ -60,9 +60,10 @@ KEPT_IDS = r"\.appcast|\.ai-engine"
 KEEP = [
     r"(?<=Brave )Search",
     r"Search(?= (?:Tabs|a site|bookmarks|commands|everywhere|in a new tab|in this tab|notifications|options|or enter|sites|the tabs|unavailable|with)\b)",
-    r"Search(?=\.(?:zip|sdef|entitlements|passkeys|provisionprofile)\b)",
+    r"Search(?=\.(?:zip|sdef|entitlements|icloud|passkeys|provisionprofile)\b)",
     r"(?<=Sources/)Search\b",
     r"(?<=show-bin-path\)/)Search\b",
+    r"(?<=--product )Search\b",
     r"(?<=/\* )Search(?=:)",
     r"(?<=Not a )Search(?= message)",
     r"(?<=fork of )Search\b",
