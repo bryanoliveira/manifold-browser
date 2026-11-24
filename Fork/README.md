@@ -98,9 +98,9 @@ and how to bring in upstream's updates.
   folder does all a group does, so groups are off, and a space's groups become folders of pinned rows the first time
   the space is on screen: same name, same order, folded if the group was. Nothing is closed or loaded (Settings ›
   Tabs › Tab groups become folders, on by default; `GroupsAsFolders.swift`, `Tests/groups_as_folders.py`).
-- **Pinned rows in folders sleep** like other tabs, after the same wait. Upstream keeps every pin awake in the space
-  on screen; a folder can hold hundreds of rows that were grouped tabs. Squares and rows outside folders stay awake
-  (Settings › Tabs › Pinned rows in folders sleep, on by default; `FolderPinSleep.swift`).
+- **Keep one pin awake.** Right-click a pinned row or square and select **Keep This Pin Awake**. A coffee cup
+  marks it across windows and spaces. Other idle pins follow the tab sleep timer. Settings › Tabs › Pinned rows
+  in folders sleep still controls whether folder rows in the current space can sleep.
 - **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
   it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
   upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
@@ -158,6 +158,20 @@ and how to bring in upstream's updates.
   Site Access…. Open pages keep what a script already did until they reload, and the panel offers to reload the ones
   a change applies to. Saved per extension under `manifold.extensionSites.<id>`, kept across updates and reloads,
   forgotten when the extension is removed. `Tests/extension_sites.py` checks every choice on two hosts.
+- **1Password unlocks with its desktop app**, and Touch ID with it. 1Password's helper program, which Manifold
+  starts for the extension, refuses a browser it can't find above itself in its process group. Foundation's
+  `Process` starts every child in a group of its own, so the helper refused Manifold every time and the extension
+  never reached the app. Manifold now starts native messaging hosts in its own group, as Chrome does
+  (`HostProcess.swift`, `Tests/SearchTests/HostProcessTests.swift`). 1Password also has to trust the browser once:
+  in 1Password, Settings › Browser › Add Browser, then Manifold in Applications.
+- **Google Scholar PDF Reader draws papers, also after a pause.** It had two problems. First, WebKit ignores the
+  manifest's sandbox for the reader's loader frame and pauses drawing in it, so the package is mended as it is
+  prepared (`ScholarReader.swift`). Second, WebKit stops an idle extension worker after half a minute, and a worker
+  started again while one of its extension's pages is framed in a website's tab has no extension APIs. The reader
+  is such a page in every PDF's tab, so after a pause the worker was dead: every PDF opened came up blank, and
+  signing in got no answer. A framed extension page now tells its worker every 15 seconds that it is there, which
+  keeps the worker running until the last such tab closes or sleeps (`FramedWorkerKeepalive.swift`,
+  `Tests/scholar_reader.py`, which needs the network).
 - **Handoff from Safari on iPhone and iPad.** A page open in Safari on your iPhone shows at the end of the Mac's
   Dock under Manifold, when Manifold is the Mac's default browser, and a click opens it here as a link from another
   app would. Both devices need the same Apple Account, Bluetooth and Wi-Fi on, and Handoff allowed (Mac: System
@@ -287,6 +301,11 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   in `remove`, and one line in the toolbar button's menu (`ExtensionActions`); in `ExtensionsUI.swift`, the panel
   under each extension's line, its arrow, a Site Access… item and the summary in its detail; a find-only entry and
   its group in `SettingsIndex.swift`; test actions in `ForkBench.swift`;
+- for native messaging hosts (`HostProcess.swift`): one line in `ExtensionNative.swift`, the type of HostPipe's
+  `process`;
+- for the Scholar reader and framed workers (`ScholarReader.swift`, `FramedWorkerKeepalive.swift`): in
+  `ExtensionShims.swift`, one line in `prepare`, the keepalive added to the shim in `shim(for:)`, and `preparation`
+  raised;
 - for the row of spaces (`SpaceStrip.swift`): the foot of the column in `Side.swift` (the row in place of the
   space button and the badge, and the room it takes from pinned extensions), the space menu's Profile item in
   `Spaces.swift`, its switch in `SettingsIndex.swift` and `Settings.swift`, and one line in `Bench.swift` that
@@ -345,6 +364,9 @@ Desktop & Dock › Default web browser.
 - An extension set to run when you click it gets WebKit's activeTab permission for as long as that is chosen, even
   when its manifest didn't ask for it, because WebKit only grants a clicked page to an extension holding it. A site
   given at run time through permissions.request is kept with On all sites and taken back by the other two choices.
+- A worker that WebKit stops for another reason while one of its extension's pages is framed in a website's tab,
+  such as a crash of its process, still can't start again until that tab is reloaded or closed.
+- After you sign in from Scholar PDF Reader, the Scholar tab it opened stays open; in Chrome it closes itself.
 - Handoff from the iPhone was built from Apple's documentation and checked as far as the app's own side goes. It
   has not been tried with a real iPhone yet.
 
