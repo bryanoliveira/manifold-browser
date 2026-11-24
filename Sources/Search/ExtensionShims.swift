@@ -43,7 +43,7 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "6"
+    nonisolated private static let preparation = "9"  // Manifold: ScholarReader, FramedWorkerKeepalive
     nonisolated static let version: String = {
         SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
@@ -213,6 +213,7 @@ enum ExtensionShims {
         let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .withoutEscapingSlashes])
         try data.write(to: manifestURL, options: .atomic)
 
+        ScholarReader.prepare(manifest, in: folder, inside: inside)  // Manifold
         dropMisreadRules(manifest, in: folder)
 
         // Every page it ships — popup, options, background page, side panel —
@@ -448,7 +449,7 @@ enum ExtensionShims {
             scripts.append((empty ? "-" : "") + path)
         }
         let shipped = (try? JSONSerialization.data(withJSONObject: scripts.sorted())).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        return script.replacingOccurrences(of: "__SEARCH_EVENTS__", with: list)
+        return (script + FramedWorkerKeepalive.script).replacingOccurrences(of: "__SEARCH_EVENTS__", with: list)  // Manifold: + keepalive
             .replacingOccurrences(of: "__SEARCH_SCRIPTS__", with: shipped)
             .replacingOccurrences(of: "__SEARCH_CHROME__", with: Crx.chromeVersion)
             .replacingOccurrences(of: "__SEARCH_VERBOSE__", with: Store.testing ? "true" : "false")
