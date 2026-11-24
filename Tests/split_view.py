@@ -160,10 +160,13 @@ def setup(**prefs):
     # suite with fork features a test run leaves off (manifold.columnMemo).
     for k in filter(None, os.environ.get("PROBE_ON", "").split(",")):
         subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
-def launch():
+def launch(link=None):
+    """Started hidden; with `link`, handed it to launch with, where the
+    Apple Event would be (SEARCH_LINK, see Links.swift)."""
     if os.path.exists(SOCK): os.remove(SOCK)
     before = running()
-    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", APP])
+    handed = ["--env", f"SEARCH_LINK={link}"] if link else []
+    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", *handed, APP])
     for _ in range(150):
         if os.path.exists(SOCK): break
         time.sleep(0.1)

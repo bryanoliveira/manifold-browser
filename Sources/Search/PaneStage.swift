@@ -60,14 +60,62 @@ final class PaneStage: NSView {
         didSet {
             guard corner != oldValue else { return }
             for slot in slots { slot.corner = corner }
-            for cue in cues { cue.corner = corner }
             paint()
             needsLayout = true
         }
     }
-    /// The shadow under each page's card, a layer of the stage's own behind
-    /// the page — never the page's, which is cut to its corners.
+    /// The ground under each page's card, a layer of the stage's own behind
+    /// the page — never the page's, which is cut to its corners. It cast a
+    /// soft shadow round the card, which read as a blurred grey ring where
+    /// the white of the page met the window's grey: the card's edge is the
+    /// slot's own hairline, one pixel wide, and nothing soft.
     private var shadows: [CALayer] = []
+
+    /// The window's card as ⌘S moves the column (ContentView's CardClip):
+    /// how much smaller it is than this stage, across and down from the
+    /// top left, and its corners. The pages are laid out once at their new
+    /// size and cut to the card on each frame, so their edges never run
+    /// past the window's.
+    private var cardSize: (() -> CGSize)?
+    private var cardCorner: CGFloat?
+
+    func clip(card: (() -> CGSize)?, corner: CGFloat) {
+        cardSize = card
+        cardCorner = corner
+        // In this pass's layout, once the stage is where this frame has it
+        // (see StageView.clip).
+        needsLayout = true
+    }
+
+    /// Each page cut to the card, and its ground, edge and corners with it.
+    private func applyCard() {
+        guard let corner = cardCorner else { return }
+        let cardShort = cardSize.map { size in
+            let card = size()
+            return CGSize(width: max(0, bounds.width - card.width), height: max(0, bounds.height - card.height))
+        } ?? .zero
+        let card = CGRect(x: 0, y: 0, width: max(0, bounds.width - cardShort.width),
+                          height: max(0, bounds.height - cardShort.height))
+        let whole = cardShort.width < 0.25 && cardShort.height < 0.25
+        let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, slot) in slots.enumerated() {
+            let seen = slot.frame.intersection(card)
+            let short = seen.isNull ? .zero
+                : CGSize(width: slot.frame.width - seen.width, height: slot.frame.height - seen.height)
+            slot.clip(short: short, corner: corner)
+            // The edge would be cut on the card's far sides: none while
+            // the card is short of the page.
+            slot.layer?.borderWidth = corner > 0 && whole ? hairline : 0
+            if index < shadows.count {
+                let shadow = shadows[index]
+                if !seen.isNull { shadow.frame = seen }
+                shadow.cornerRadius = corner
+            }
+        }
+        CATransaction.commit()
+    }
     var onCommit: ((UUID, [Double]) -> Void)?
     var onFocus: ((Tab) -> Void)?
     /// Where each page is, from the top left, each time that changes — never
@@ -169,7 +217,6 @@ final class PaneStage: NSView {
         needsLayout = true
     }
     fileprivate var slots: [StageView] = []
-    private var cues: [FocusCue] = []
     /// Between the first two pages: always there, so what is laid over or
     /// under the pages has one place to be put against.
     fileprivate let divider = PaneDivider()
@@ -182,6 +229,12 @@ final class PaneStage: NSView {
     private var queued = false
     private var monitor: Any?
     private var told: [Tab.ID: CGRect] = [:]
+    /// Where the pages are while a divider is held (see dividerMoved).
+    private var held: [Tab.ID: CGRect] = [:]
+    /// The pages whose own background is off for a resize, and when it
+    /// comes back (see backPages).
+    private let unbacked = NSHashTable<WKWebView>.weakObjects()
+    private var rebacking: DispatchWorkItem?
 
     /// Each page's share while a divider is held; nil otherwise.
     private var live: [Double]?
@@ -291,11 +344,6 @@ final class PaneStage: NSView {
             shadow.actions = ["bounds": NSNull(), "position": NSNull(), "hidden": NSNull()]
             layer?.insertSublayer(shadow, at: 0)
             shadows.append(shadow)
-            let cue = FocusCue()
-            cue.corner = corner
-            cue.alphaValue = 0
-            addSubview(cue, positioned: .below, relativeTo: divider)
-            cues.append(cue)
         }
         while moreDividers.count < max(0, tabs.count - 2) {
             let more = PaneDivider()
@@ -328,8 +376,9 @@ final class PaneStage: NSView {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
             layer?.backgroundColor = card ? NSColor.clear.cgColor : ground
+            let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
             for slot in slots {
-                slot.layer?.borderWidth = card ? 1 : 0
+                slot.layer?.borderWidth = card ? hairline : 0
                 slot.layer?.borderColor = edge
             }
             for shadow in shadows {
@@ -337,10 +386,6 @@ final class PaneStage: NSView {
                 shadow.backgroundColor = ground
                 shadow.cornerRadius = corner
                 shadow.cornerCurve = .continuous
-                shadow.shadowColor = NSColor.black.cgColor
-                shadow.shadowOpacity = Swift.Float(CardEdge.shadow)
-                shadow.shadowRadius = 6
-                shadow.shadowOffset = CGSize(width: 0, height: 1)
             }
         }
     }
@@ -369,9 +414,6 @@ final class PaneStage: NSView {
         if let sizes = split?.sizes, sizes.count == tabs.count { return sizes }
         return TabSplit.even(tabs.count)
     }
-
-    /// The first page's share, as it is drawn now.
-    private var share: Double { shares.first ?? 0.5 }
 
     /// Room for `count` pages side by side, none narrower than `narrowest`.
     private func fits(_ count: Int) -> Bool {
@@ -404,6 +446,7 @@ final class PaneStage: NSView {
         super.layout()
         let area = bounds
         var frames: [CGRect] = Array(repeating: .zero, count: tabs.count)
+        var grew = false // see backPages
         let lines = dividers
         if paired {
             let widths = self.widths(room: room)
@@ -431,6 +474,12 @@ final class PaneStage: NSView {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
             slot.isHidden = !visible
+            // Grown, by a page not already covered for it by ⌘S's cover.
+            if visible, slot.frame.width > 0,
+               frame.width > slot.frame.width + 0.5 || frame.height > slot.frame.height + 0.5,
+               !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) } ?? false) {
+                grew = true
+            }
             if slot.frame != frame { slot.frame = frame }
             if index < shadows.count {
                 // Pages run the stage's full height, so its flip is no matter.
@@ -438,20 +487,15 @@ final class PaneStage: NSView {
                 shadow.frame = frame
                 shadow.isHidden = corner == 0 || !visible
             }
-            // Only with two pages on screen does it matter which one keys go to.
-            let cue = cues[index]
-            cue.frame = frame
-            let lit = paired && index < tabs.count && tabs[index].id == focused
-            if (cue.alphaValue == 1) != lit {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = Motion.reduced ? 0 : 0.14
-                    cue.animator().alphaValue = lit ? 1 : 0
-                }
-            }
+            // No line round the page the keys go to: as a card or edge to
+            // edge, it read as a stray frame on one page of two (Drice,
+            // 18 Nov 2026). The page clicked last is the one they go to.
         }
+        applyCard()
         // A window made too narrow for two takes the other page off, and
         // gives it back once there is room.
         feed()
+        if grew { backPages() }
         if let bar = findBar {
             let page = focused.flatMap { id in tabs.firstIndex { $0.id == id } }
                 .flatMap { frames.indices.contains($0) ? frames[$0] : nil }
@@ -481,9 +525,11 @@ final class PaneStage: NSView {
             host.isHidden = page == nil || page?.width == 0
             if let page, host.frame != page { host.frame = page }
         }
-        guard live == nil else { return }
         var now: [Tab.ID: CGRect] = [:]
         for (index, tab) in tabs.enumerated() where shown(index) { now[tab.id] = frames[index] }
+        // While a divider is held, kept for dividerMoved, which tells
+        // SwiftUI only when it draws one of the pages.
+        guard live == nil else { held = now; return }
         if now != told {
             told = now
             let frames = now
@@ -559,6 +605,16 @@ final class PaneStage: NSView {
         // the hand.
         needsLayout = true
         layoutSubtreeIfNeeded()
+        // A page SwiftUI draws (Settings, History, an empty page) has
+        // no view on the stage to resize: it's placed from the frames the
+        // stage tells, which waited for the button to come up, so it kept
+        // its old width while the divider moved off and left the ground in
+        // between. Told now, as the stage lays out, it follows the hand.
+        // Two web pages tell nothing, as before.
+        if held != told, tabs.indices.contains(where: { shown($0) && page(tabs[$0]) == nil }) {
+            told = held
+            onFrames?(held)
+        }
     }
 
     fileprivate func dividerEnded() {
@@ -569,6 +625,56 @@ final class PaneStage: NSView {
         dragged = true
         needsLayout = true
         if let id { onCommit?(id, shares) }
+    }
+
+    // MARK: - the pages' own colour behind them while they resize
+
+    /// Behind each page while the stage's pages change size — the divider
+    /// held, the window resized, the column's edge let go — the page's own colour,
+    /// until half a second after the last change. WebKit draws a page at its
+    /// new size a frame or more after its view is resized, and the room it
+    /// hadn't drawn yet showed the web view's own background, dark grey in
+    /// dark mode: a strip at a white page's edge chasing the hand. That
+    /// background is WebKit's to draw and has no public switch on macOS, so
+    /// it's turned off with `_setDrawsBackground:` (private, checked for
+    /// first) and the stage's slot shows `underPageBackgroundColor` there
+    /// instead, as Safari does. Nothing runs while nothing resizes.
+    ///
+    /// Only for a page that grows: one that shrinks has nothing undrawn. And
+    /// not for ⌘S, whose own cover lies over the room a page grows into
+    /// (Browser.cover). Switched off and on, the background had WebKit paint
+    /// the whole page twice and the page drawn clear, blended over what is
+    /// under it, all through the column's slide, and the window server
+    /// stuttered over it (idea 847: 1.0.16).
+    private func backPages() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            for (index, slot) in slots.enumerated() {
+                let web = index < tabs.count ? page(tabs[index]) as? WKWebView : nil
+                slot.layer?.backgroundColor = web?.underPageBackgroundColor.cgColor
+                if let web, !unbacked.contains(web), Self.drawsBackground(web, false) { unbacked.add(web) }
+            }
+        }
+        rebacking?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.unbackPages() }
+        rebacking = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Each page drawing its own background again, as it always does.
+    private func unbackPages() {
+        rebacking?.cancel()
+        rebacking = nil
+        for web in unbacked.allObjects { _ = Self.drawsBackground(web, true) }
+        unbacked.removeAllObjects()
+        for slot in slots { slot.layer?.backgroundColor = nil }
+    }
+
+    /// WebKit's switch for the background a web view draws where its page
+    /// isn't drawn; false where this WebKit doesn't have it.
+    private static func drawsBackground(_ web: WKWebView, _ on: Bool) -> Bool {
+        guard web.responds(to: NSSelectorFromString("_setDrawsBackground:")) else { return false }
+        web.setValue(on, forKey: "drawsBackground")
+        return true
     }
 
     /// Double-clicked, or asked by VoiceOver: the two pages either side of
@@ -648,6 +754,7 @@ final class PaneStage: NSView {
     /// Keeps `stages` pointing only at the window the stage is in.
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { unbackPages() } // see backPages
         if let window, Self.stages.object(forKey: window) === self { Self.stages.removeObject(forKey: window) }
         if let newWindow { Self.stages.setObject(self, forKey: newWindow) }
     }
@@ -659,8 +766,17 @@ final class PaneStage: NSView {
     /// SwiftUI to update the whole window. WebKit paints the page meanwhile,
     /// and both still reach the screen in the same frame. Only one page
     /// replacing another is handled here. Everything else is left to SwiftUI.
-    func show(now tab: Tab) {
+    func show(now tab: Tab, fading: Bool = false) {
         guard window != nil, tabs.count == 1, split == nil, immersedID == nil, page(tab) != nil else { return }
+        // Another space's page: the one going fades into it, as the rows
+        // slide, rather than giving way to it in a single frame.
+        if fading, !Motion.reduced, tabs.first !== tab, let layer {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.15
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "space")
+        }
         // The usual way in, so a move under way is cut short as any change of
         // pages cuts it: one page to another is never a move.
         show([tab], split: nil, focused: tab.id)
@@ -693,31 +809,6 @@ final class PaneStage: NSView {
         guard hovered != id else { return }
         hovered = id
         onHover?(id)
-    }
-}
-
-/// A line round the page the keys go to, with two pages up. Mid-grey,
-/// which shows on a white page and a dark one alike; drawn rather than a
-/// layer's border, so a picture of the window has it too. It takes no clicks.
-///
-/// Two points of the grey itself: at one point and 55% it stood about 2:1
-/// from a white page, and in dark mode about 1.6:1, little more than the
-/// other card's own edge, so which page Back, ⌘L and ⌘F would act on was
-/// hard to tell. Now about 3:1 from a white page in either look.
-final class FocusCue: NSView {
-    /// Round, when the pages are cards.
-    var corner: CGFloat = 0 { didSet { if corner != oldValue { needsDisplay = true } } }
-    static let width: CGFloat = 2
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirtyRect: NSRect) {
-        Palette.NS.muted.setStroke()
-        let half = FocusCue.width / 2
-        let inner = bounds.insetBy(dx: half, dy: half)
-        let line = corner > 0
-            ? NSBezierPath(roundedRect: inner, xRadius: max(0, corner - half), yRadius: max(0, corner - half))
-            : NSBezierPath(rect: inner)
-        line.lineWidth = FocusCue.width
-        line.stroke()
     }
 }
 
@@ -1131,7 +1222,7 @@ struct FromTopLeft<Content: View>: View {
 /// weren't there — the sign-in box itself above all.
 /// The code card's host: as large as the page, but only the card takes a
 /// click; the rest of the page is the page's.
-private final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
+final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
     /// The sign-in box, from the page's top-left (Browser.ApplePairing.spot).
     var spot = CGRect.zero
 
@@ -1144,7 +1235,7 @@ private final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
     }
 }
 
-private final class AccountHost: NSHostingView<FromTopLeft<AccountList>> {
+final class AccountHost: NSHostingView<FromTopLeft<AccountList>> {
     /// The sign-in box, from the page's top-left (Browser.Suggesting.spot).
     var spot = CGRect.zero
     /// Where the card is drawn, from the host's top-left (AccountList.onFrame).
@@ -1168,6 +1259,77 @@ private final class AccountHost: NSHostingView<FromTopLeft<AccountList>> {
         // Only the card, where it really is.
         return RoundedRectangle(cornerRadius: 10, style: .continuous).path(in: card).contains(inside)
             ? super.hitTest(point) : nil
+    }
+}
+
+/// The accounts under a sign-in box and Apple Passwords' code card over a
+/// page that isn't on a PaneStage: a site's sized pop-up (PopupWindowView).
+/// Drawn by SwiftUI over the page, they were under WebKit's page there, as
+/// they once were over the stage (#667): the list was up, nobody saw it,
+/// and a click under the box went to the page (idea 1107). Each is a host
+/// of its own, laid over the page as large as it, taking a click only on
+/// its card.
+struct CardsOverPage: View {
+    @ObservedObject var browser: Browser
+    let tab: Tab.ID
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let asked = browser.suggesting, asked.tab == tab {
+                AccountsOver(browser: browser, asked: asked)
+            }
+            if let pairing = browser.applePairing, pairing.tab == tab {
+                PairingOver(browser: browser, pairing: pairing)
+            }
+        }
+    }
+}
+
+private struct AccountsOver: NSViewRepresentable {
+    let browser: Browser
+    let asked: Browser.Suggesting
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AccountHost, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func makeNSView(context: Context) -> AccountHost {
+        let host = AccountHost(rootView: FromTopLeft(content: AccountList(browser: browser, asked: asked)))
+        host.sizingOptions = []
+        return host
+    }
+
+    func updateNSView(_ host: AccountHost, context: Context) {
+        var view = AccountList(browser: browser, asked: asked)
+        view.onFrame = { [weak host] in host?.card = $0 }
+        host.spot = asked.spot
+        host.rootView = FromTopLeft(content: view)
+    }
+}
+
+private struct PairingOver: NSViewRepresentable {
+    let browser: Browser
+    let pairing: Browser.ApplePairing
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PairingHost, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func makeNSView(context: Context) -> PairingHost {
+        let host = PairingHost(rootView: FromTopLeft(content: card))
+        host.sizingOptions = []
+        return host
+    }
+
+    func updateNSView(_ host: PairingHost, context: Context) {
+        host.rootView = FromTopLeft(content: card)
+        host.spot = pairing.spot
+    }
+
+    private var card: ApplePairingCard {
+        ApplePairingCard(browser: browser, apple: browser.applePasswords, pairing: pairing)
     }
 }
 

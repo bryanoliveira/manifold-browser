@@ -147,21 +147,6 @@ enum PinOrder {
 }
 
 extension Browser {
-    /// A folder carried among the pinned rows, let go at `place`.
-    func placePinFolder(_ id: UUID, at place: PinTree.Place) {
-        let rows = listedPins.filter { !$0.everywhere }
-        // The column's places name pins by their tabs; a folder's anchor is
-        // a pin's own id, which a relaunch keeps.
-        let pinID = { (tab: Tab.ID?) -> UUID? in tab.map { tab in rows.first { $0.id == tab }?.pinID ?? tab } }
-        let named = PinTree.Place(folder: place.folder, anchor: pinID(place.anchor), after: place.after)
-        let pins = rows.map { ($0.pinID ?? $0.id, $0.pinFolder) }
-        guard let folders = PinOrder.placing(id, at: named, pins: pins, folders: pinFolders) else { return }
-        objectWillChange.send()
-        PinFolders.set(spaceID, folders, from: self)
-        arrangePinFolders()
-        writeSession(now: true)
-    }
-
     /// After `movePin`: a pin let go right after another takes the place of
     /// the folders that followed that one.
     func pinFollows(_ tab: Tab, after anchor: Tab.ID) {

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import os
 import WebKit
 
@@ -64,8 +65,6 @@ final class PaneQuestion: Identifiable {
         self.kind = kind
         self.reply = reply
     }
-
-    var open: Bool { reply != nil }
 
     func answer(ok: Bool, text: String? = nil) {
         let reply = reply
@@ -202,6 +201,12 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
+        // A coding agent's page never has a file chosen for it: that is
+        // yours to do, in a tab of yours.
+        if tab(for: webView)?.agent == true {
+            AgentControl.log.notice("a file chooser in an agent's tab was refused")
+            return completionHandler(nil)
+        }
         // Over its own page only, as its other questions are (see ask): a
         // page behind, or the other page of a pair, choosing a file would
         // have it chosen under the page you are looking at. A test run never
@@ -246,6 +251,9 @@ extension Browser {
              NSURLAuthenticationMethodHTTPDigest,
              NSURLAuthenticationMethodNTLM:
             signIn(webView, challenge, completionHandler)
+        case NSURLAuthenticationMethodClientCertificate:
+            // Page loads and what they pull in alike (ClientCertificates.swift).
+            clientCertificate(webView, challenge, completionHandler)
         default:
             completionHandler(.performDefaultHandling, nil)
         }
@@ -272,7 +280,10 @@ extension Browser {
             return
         }
         let host = challenge.protectionSpace.host.lowercased()
-        if Dialogs.isLoopback(host) || Dialogs.excused.contains(host) {
+        // The exact certificate that was shown, not the site: another bad one
+        // on the same name asks again.
+        let excuse = Dialogs.excuse(host, trust)
+        if Dialogs.isLoopback(host) || Dialogs.excused.contains(excuse) {
             completionHandler(.useCredential, URLCredential(trust: trust))
             return
         }
@@ -297,7 +308,7 @@ extension Browser {
                     completionHandler(.cancelAuthenticationChallenge, nil)
                     return
                 }
-                Dialogs.excused.insert(host)
+                Dialogs.excused.insert(excuse)
                 completionHandler(.useCredential, URLCredential(trust: trust))
             }
         }, drop: { completionHandler(.cancelAuthenticationChallenge, nil) })
@@ -386,6 +397,7 @@ extension Browser {
 
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
+        if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
         guard let tab = tab(for: webView) else { return }
         dropQuestions(for: tab.id)
         let host = tab.address?.host() ?? ""
@@ -404,8 +416,16 @@ extension Browser {
 }
 
 enum Dialogs {
-    /// Sites with bad certificates that were accepted, for this launch only.
+    /// Bad certificates that were accepted, each with its site, for this
+    /// launch only. See `excuse`.
     static var excused = Set<String>()
+
+    /// A site and the SHA-256 of the leaf certificate it showed.
+    static func excuse(_ host: String, _ trust: SecTrust) -> String {
+        let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
+        let der = leaf.map { SecCertificateCopyData($0) as Data } ?? Data()
+        return host + "|" + SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
 
     static func alert(from frame: WKFrameInfo, saying message: String) -> NSAlert {
         let alert = NSAlert()

@@ -44,7 +44,10 @@ extension Browser {
             if web.cameraCaptureState == from { web.setCameraCaptureState(to) {} }
             if web.microphoneCaptureState == from { web.setMicrophoneCaptureState(to) {} }
         }
-        if !shown { settleCapture(for: page) }
+        if !shown {
+            settleCapture(for: page)
+            if let web = page.built { cancelDisplay(for: web) }
+        }
         if shown, let held = heldDialogs.removeValue(forKey: page.id) {
             DispatchQueue.main.async { held.forEach { $0.present() } }
         }
@@ -80,6 +83,29 @@ extension Browser {
               let here = page?.host()?.lowercased()
         else { return false }
         return there != here && Vault.registrable(there) != Vault.registrable(here)
+    }
+
+    /// Whether a click from a pin's page at `page` to `url` takes it to
+    /// another page that belongs in a tab of its own, with Links from pinned
+    /// tabs open in a new tab on: a web page, not the same one with another
+    /// #fragment, and not a sign-in, which a site expects in the tab it
+    /// started from (its own /login, accounts.google.com from Gmail).
+    static func leavesPin(_ url: URL, from page: URL?) -> Bool {
+        guard peekable(url), let host = url.host()?.lowercased() else { return false }
+        if let page, var here = URLComponents(url: page, resolvingAgainstBaseURL: false),
+           var there = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            here.fragment = nil
+            there.fragment = nil
+            if here.url == there.url { return false }
+        }
+        let signIn = ["login", "log-in", "log_in", "logon", "signin", "sign-in", "sign_in", "signon",
+                      "logout", "log-out", "signout", "sign-out", "auth", "oauth", "oauth2", "sso", "saml", "authorize"]
+        let first = host.split(separator: ".").first.map(String.init) ?? ""
+        if signIn.contains(first) || ["accounts", "account", "id", "idp"].contains(first) { return false }
+        let parts = url.path.lowercased().split(separator: "/").map(String.init)
+        return !parts.contains { part in
+            signIn.contains(part) || signIn.contains { part.hasPrefix($0 + ".") }
+        }
     }
 
     /// What a pin may open in a peek: a web page, never about:blank, data:,
@@ -122,19 +148,40 @@ extension Browser {
     func closePeek() {
         guard let page = peekTab else { return }
         peekPinch = 0
+        peekFill = false
         withAnimation(Motion.quick) {
             peekTab = nil
             peekFrom = nil
         }
         heldDialogs.removeValue(forKey: page.id)?.forEach { $0.dismiss() }
+        dropCertificateAsks(for: page.id)
         settleCapture(for: page)
+        if let web = page.built { cancelDisplay(for: web) }
         page.close()
+    }
+
+    /// A pinch spread past the line: the panel grows to the page's size,
+    /// and once there it is the tab, in place — the zoom seen to its end.
+    func openPeekGrown() {
+        guard peekTab != nil, !peekFill else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            peekPinch = 0
+            return keepPeek(instant: true)
+        }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.92)) {
+            peekFill = true
+            peekPinch = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, self.peekFill else { return }
+            self.keepPeek(instant: true)
+        }
     }
 
     /// Kept: a tab beside the one it was opened from, and in front. With
     /// Split View on, `beside` keeps it in a pair with that page instead —
     /// the page and what it linked to, side by side.
-    func keepPeek(beside: Bool = false) {
+    func keepPeek(beside: Bool = false, instant: Bool = false) {
         guard let page = peekTab else { return }
         // The tab it was opened from, which in a pair need not be the one
         // in front: kept, it goes beside that one, in its group.
@@ -143,9 +190,14 @@ extension Browser {
         // Kept from a grouped tab, it joins that group, as a link opened
         // from there does (see open).
         if prefs.usesTabGroups, !page.shy, let from { page.groupID = from.groupID }
-        withAnimation(Motion.quick) {
+        // Grown to the page already (a pinch, see openPeekGrown): it simply
+        // becomes the tab, with no fade or shrink in between.
+        var change = Transaction(animation: instant ? nil : Motion.quick)
+        change.disablesAnimations = instant
+        withTransaction(change) {
             peekTab = nil
             peekFrom = nil
+            peekFill = false
         }
         insert(page, at: place)
         if beside, prefs.splitView, let from, canJoin(page, beside: from) {
@@ -183,6 +235,10 @@ struct PeekPanel: View {
     @ObservedObject var browser: Browser
     @ObservedObject var tab: Tab
 
+    /// Grown to the page it is about to become (Browser.peekFill), it wears
+    /// the page's corners, so nothing changes when it becomes the tab.
+    private var corner: CGFloat { browser.peekFill ? (browser.asCards ? Metrics.cardRadius : 0) : 12 }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -197,27 +253,27 @@ struct PeekPanel: View {
                                 PeekSkeleton().transition(.opacity.animation(Motion.quick))
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            RoundedRectangle(cornerRadius: corner, style: .continuous)
                                 .strokeBorder(Palette.hairline, lineWidth: 1)
                         )
                         .shadow(color: .black.opacity(0.25), radius: 30, y: 10)
-                    VStack(spacing: 8) {
+                    if !browser.peekFill { VStack(spacing: 8) {
                         Knob("xmark", help: "Close (esc)") { browser.closePeek() }
                         // ⌥ on it keeps the page beside this one, with Split
                         // View on, as the button under it does.
-                        Knob("arrow.up.left.and.arrow.down.right", help: "Open as a tab (⌘↩)") {
+                        Knob("arrow.up.left.and.arrow.down.right", help: "Open as a tab (⌘O or ⌘↩)") {
                             browser.keepPeek(beside: NSEvent.modifierFlags.contains(.option))
                         }
                         if browser.prefs.splitView {
                             Knob("rectangle.split.2x1", help: "Keep beside this page (⌥⌘↩)") { browser.keepPeek(beside: true) }
                         }
-                    }
+                    } }
                 }
-                .frame(width: geo.size.width * 0.82, height: geo.size.height * 0.86)
-                .offset(x: 21)
-                .scaleEffect(1 + 0.04 * browser.peekPinch)
+                .frame(width: geo.size.width * (browser.peekFill ? 1 : 0.82), height: geo.size.height * (browser.peekFill ? 1 : 0.86))
+                .offset(x: browser.peekFill ? 0 : 21)
+                .scaleEffect(browser.peekFill ? 1 : 1 + 0.04 * browser.peekPinch)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }

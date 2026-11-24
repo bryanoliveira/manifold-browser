@@ -7,7 +7,7 @@ import XCTest
 @MainActor
 final class ShortcutTests: XCTestCase {
     override class func setUp() {
-        setenv("SEARCH_PROBE", "shortcuts-\(getpid())", 1)
+        TestWorld.enter()
         super.setUp()
     }
 
@@ -19,6 +19,22 @@ final class ShortcutTests: XCTestCase {
     override func tearDown() async throws {
         Store.settings.removeObject(forKey: "shortcuts")
         Store.settings.removeObject(forKey: "links.peekClick")
+    }
+
+    /// A button's tooltip says its command's key as it stands (shortcutHelp):
+    /// the default, then the one you gave it, then none once it's cleared.
+    func testTooltipsFollowTheKeys() {
+        let store = ShortcutStore()
+        XCTAssertEqual(store.tip("Downloads", "history.downloads"), "Downloads   ⇧⌘J")
+        XCTAssertEqual(store.tip("Back", "tabs.back"), "Back   ⌘[")
+        store.assign(KeyCombo("d", option: true), to: "history.downloads")
+        XCTAssertEqual(store.tip("Downloads", "history.downloads"), "Downloads   ⌥⌘D")
+        store.clear("history.downloads")
+        XCTAssertEqual(store.tip("Downloads", "history.downloads"), "Downloads")
+        XCTAssertNil(store.display("history.downloads"))
+        store.reset("history.downloads")
+        XCTAssertEqual(store.display("history.downloads"), "⇧⌘J")
+        XCTAssertEqual(store.tip("Bookmarks", nil), "Bookmarks")
     }
 
     func testSpaceKeysCanMoveClearResetAndReload() {
@@ -36,6 +52,71 @@ final class ShortcutTests: XCTestCase {
         store.reset("spaces.1")
         XCTAssertEqual(store.customCommand(on: original)?.id, "spaces.1")
         XCTAssertFalse(store.anyChanged)
+    }
+
+    /// ⌘1–⌘9 switch spaces and ⌃1–⌃9 pick tabs once the switch is on, as
+    /// in Arc — only while spaces are on; a space's own key stays yours.
+    func testSpacesOnCommandSwapsTheNumberKeys() {
+        let settings = Store.settings
+        let saved = (settings.object(forKey: "spaces"), settings.object(forKey: Preferences.spacesOnCommandKey))
+        defer {
+            settings.set(saved.0, forKey: "spaces")
+            settings.set(saved.1, forKey: Preferences.spacesOnCommandKey)
+        }
+        let command3 = KeyCombo("3")
+        let control3 = KeyCombo("3", command: false, control: true)
+
+        // Off: as always.
+        settings.set(true, forKey: "spaces")
+        settings.set(false, forKey: Preferences.spacesOnCommandKey)
+        XCTAssertFalse(KeyCombo.spacesOnCommand)
+        XCTAssertTrue(KeyCombo.isReserved(command3))
+        XCTAssertFalse(KeyCombo.isReserved(control3))
+        XCTAssertEqual(ShortcutStore().customCommand(on: control3)?.id, "spaces.3")
+        XCTAssertEqual(KeyCombo.tabNumbers, "⌘1–⌘9")
+        XCTAssertTrue(KeyCombo.holdsTabNumbers(.command))
+        XCTAssertFalse(KeyCombo.holdsTabNumbers(.control))
+
+        // The switch on, spaces off: nothing changes.
+        settings.set(false, forKey: "spaces")
+        settings.set(true, forKey: Preferences.spacesOnCommandKey)
+        XCTAssertFalse(KeyCombo.spacesOnCommand)
+        XCTAssertEqual(ShortcutStore().key(for: "spaces.3"), control3)
+
+        // Both on: swapped.
+        settings.set(true, forKey: "spaces")
+        XCTAssertTrue(KeyCombo.spacesOnCommand)
+        let store = ShortcutStore()
+        XCTAssertEqual(store.key(for: "spaces.3"), command3)
+        XCTAssertEqual(store.customCommand(on: command3)?.id, "spaces.3")
+        XCTAssertNil(store.customCommand(on: control3))
+        XCTAssertTrue(KeyCombo.isReserved(control3))
+        XCTAssertFalse(KeyCombo.isReserved(command3))
+        XCTAssertTrue(control3.isTabNumber)
+        XCTAssertFalse(command3.isTabNumber)
+        XCTAssertEqual(KeyCombo.tabNumber(9), KeyCombo("9", command: false, control: true))
+        XCTAssertEqual(KeyCombo.tabNumbers, "⌃1–⌃9")
+        XCTAssertTrue(KeyCombo.holdsTabNumbers([.control, .shift]))
+        XCTAssertFalse(KeyCombo.holdsTabNumbers(.command))
+        XCTAssertFalse(store.anyChanged, "a swapped default is not a change of yours")
+
+        // Words written for the usual keys say where they are now.
+        XCTAssertEqual(store.relabel("Spaces, switched with ⌃1–⌃9"), "Spaces, switched with ⌘1–⌘9")
+        XCTAssertEqual(store.relabel("Which tab each ⌘1–9 selects"), "Which tab each ⌃1–9 selects")
+
+        // A space's key you moved stays moved, and the default comes back ⌘N.
+        let option3 = KeyCombo("3", option: true)
+        store.assign(option3, to: "spaces.3")
+        XCTAssertEqual(ShortcutStore().key(for: "spaces.3"), option3)
+        XCTAssertEqual(store.relabel("⌃3"), "⌥⌘3")
+        store.reset("spaces.3")
+        XCTAssertEqual(store.key(for: "spaces.3"), command3)
+        XCTAssertFalse(store.anyChanged)
+
+        // Off again: back to ⌃N, with nothing kept.
+        settings.set(false, forKey: Preferences.spacesOnCommandKey)
+        XCTAssertEqual(ShortcutStore().key(for: "spaces.3"), control3)
+        XCTAssertEqual(store.relabel("⌃1–⌃9"), "⌃1–⌃9")
     }
 
     /// ⌃Tab's switcher on a key of its own, as Arc allows: ⇧ walks back,

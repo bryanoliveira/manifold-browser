@@ -128,8 +128,38 @@ struct KeyCombo: Codable, Hashable {
         ]
         if system.contains(combo) || combo.key == "escape" { return true }
         if combo.key == "tab", combo.command || !(combo.control || combo.option) { return true }
-        let digit = combo.key.count == 1 && ("1"..."9").contains(combo.key)
-        return digit && !combo.option && !combo.shift && combo.command && !combo.control
+        return combo.isTabNumber
+    }
+
+    /// ⌘1–⌘9 switch spaces and ⌃1–⌃9 pick tabs, the two swapped as in Arc
+    /// (Settings › Spaces & Pins). Only while spaces are on: without them
+    /// ⌘1–⌘9 are the tabs', as always. Read from the settings each time, so
+    /// the switch, the bench and `defaults write` all count at once.
+    static var spacesOnCommand: Bool {
+        Store.settings.bool(forKey: "spaces") && Store.settings.bool(forKey: Preferences.spacesOnCommandKey)
+    }
+
+    /// What is held with the top row to pick a tab: ⌘, or ⌃ with spaces on ⌘.
+    static var tabNumberModifier: NSEvent.ModifierFlags { spacesOnCommand ? .control : .command }
+
+    /// Whether the tabs' numbers should show: their modifier held, alone
+    /// or with others, as ⌘ always was.
+    static func holdsTabNumbers(_ flags: NSEvent.ModifierFlags) -> Bool {
+        flags.contains(tabNumberModifier)
+    }
+
+    /// The tab numbers as menus write them: "⌘1–⌘9", or "⌃1–⌃9".
+    static var tabNumbers: String { spacesOnCommand ? "⌃1–⌃9" : "⌘1–⌘9" }
+
+    /// The key that picks the Nth tab: ⌘N, or ⌃N with spaces on ⌘.
+    static func tabNumber(_ number: Int) -> KeyCombo {
+        KeyCombo(String(number), command: !spacesOnCommand, control: spacesOnCommand)
+    }
+
+    /// One of the keys that pick a tab by its place, kept for that.
+    var isTabNumber: Bool {
+        guard key.count == 1, ("1"..."9").contains(key), !option, !shift else { return false }
+        return self == KeyCombo.tabNumber(Int(key)!)
     }
 
     /// Keys an extension never has, wherever Search's own commands are:
@@ -144,21 +174,31 @@ struct KeyCombo: Codable, Hashable {
 /// A menu command, and the key it has unless you give it another.
 struct Command: Identifiable {
     enum Section: String, CaseIterable {
-        case app = "Manifold", file = "File", edit = "Edit", view = "View", tabs = "Tabs", spaces = "Spaces", bookmarks = "Bookmarks", history = "History"
+        case app = "Manifold", file = "File", edit = "Edit", view = "View", tabs = "Tabs", spaces = "Spaces", profiles = "Profiles", bookmarks = "Bookmarks", history = "History"
     }
 
     let id: String
     let title: String
     let section: Section
-    let defaultKey: KeyCombo?
+    /// The key as the menus first had it, before ⌘1–⌘9 went to the spaces.
+    let baseKey: KeyCombo?
     let run: @MainActor (Browser) -> Void
 
     init(_ id: String, _ title: String, _ section: Section, _ key: KeyCombo?, _ run: @escaping @MainActor (Browser) -> Void) {
         self.id = id
         self.title = title
         self.section = section
-        self.defaultKey = key
+        self.baseKey = key
         self.run = run
+    }
+
+    /// Its key unless you give it another: a space's ⌃N is ⌘N while
+    /// ⌘1–⌘9 switch spaces (KeyCombo.spacesOnCommand).
+    var defaultKey: KeyCombo? {
+        guard section == .spaces, KeyCombo.spacesOnCommand, var key = baseKey, key.control else { return baseKey }
+        key.control = false
+        key.command = true
+        return key
     }
 
     static func named(_ id: String) -> Command? { byID[id] }
@@ -175,6 +215,7 @@ struct Command: Identifiable {
         Command("file.newPrivateTab", "New Private Tab", .file, KeyCombo("n", shift: true)) { $0.newShyTab() },
         Command("file.reopen", "Reopen Closed Tab", .file, KeyCombo("t", shift: true)) { $0.reopen() },
         Command("file.openAddress", "Open Address…", .file, KeyCombo("l")) { $0.edit() },
+        Command("file.openFile", "Open File…", .file, KeyCombo("o")) { $0.openFile() },
         Command("file.closeTab", "Close Tab", .file, KeyCombo("w")) { $0.closeFront() },
         Command("file.closeWindow", "Close Window", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
         Command("file.import", "Bring Things Over…", .file, nil) { $0.bringingIn = "" },
@@ -182,7 +223,14 @@ struct Command: Identifiable {
         Command("file.savePage", "Save Page As…", .file, nil) { $0.savePage() },
         Command("file.exportPDF", "Export as PDF…", .file, nil) { $0.exportPDF() },
         Command("file.print", "Print…", .file, KeyCombo("p")) { $0.printPage() },
+        // A coding agent connected (AgentControl): Stop from the keyboard.
+        Command("file.stopAgent", "Stop Agent", .file, KeyCombo(".", option: true, control: true)) { _ in
+            AgentControl.shared.stopSession()
+        },
 
+        Command("edit.pasteMatchStyle", "Paste and Match Style", .edit, KeyCombo("v", shift: true, option: true)) { _ in
+            Browser.pasteMatchingStyle()
+        },
         Command("edit.find", "Find on Page…", .edit, KeyCombo("f")) { $0.openFind() },
         Command("edit.findNext", "Find Next", .edit, KeyCombo("g")) { $0.look(forward: true) },
         Command("edit.findPrevious", "Find Previous", .edit, KeyCombo("g", shift: true)) { $0.look(forward: false) },
@@ -298,6 +346,18 @@ struct Command: Identifiable {
                 KeyCombo(String(number), command: false, control: true)) { browser in
             browser.switchSpace(index: number - 1)
         }
+    } + [
+        // As the swipe goes, and stopping at the ends as it does. No key
+        // until you give one in Settings › Shortcuts (idea 761).
+        Command("spaces.next", "Next Space", .spaces, nil) { $0.stepSpace(1) },
+        Command("spaces.previous", "Previous Space", .spaces, nil) { $0.stepSpace(-1) },
+        // No key until you give one, and listed only once there are two
+        // profiles (#1437). Next and Previous go round, so one key goes
+        // back and forth between two profiles.
+        Command("profiles.next", "Next Profile", .profiles, nil) { Profiles.step(1, from: $0) },
+        Command("profiles.previous", "Previous Profile", .profiles, nil) { Profiles.step(-1, from: $0) },
+    ] + (1...9).map { number in
+        Command("profiles.\(number)", "Profile \(number)", .profiles, nil) { Profiles.go(index: number - 1, from: $0) }
     }
 }
 
@@ -347,11 +407,17 @@ final class ShortcutStore: ObservableObject {
     /// Whole keys only, so ⇧⌘S is never read as ⌘S; a key taken away
     /// altogether is left as written.
     func relabel(_ text: String) -> String {
-        guard !changed.isEmpty, text.contains(where: { "⌃⌥⇧⌘".contains($0) }) else { return text }
+        let swapped = KeyCombo.spacesOnCommand
+        guard !changed.isEmpty || swapped, text.contains(where: { "⌃⌥⇧⌘".contains($0) }) else { return text }
         var moved: [String: String] = [:]
-        for command in Command.all where changed[command.id] != nil {
-            guard let was = command.defaultKey?.display, let now = key(for: command.id)?.display, now != was else { continue }
+        // As written, a space is on ⌃N and a tab on ⌘N; with the two
+        // swapped, each says where it is now.
+        for command in Command.all where changed[command.id] != nil || (swapped && command.section == .spaces) {
+            guard let was = command.baseKey?.display, let now = key(for: command.id)?.display, now != was else { continue }
             moved[was] = now
+        }
+        if swapped {
+            for number in 1...9 { moved[KeyCombo(String(number)).display] = KeyCombo.tabNumber(number).display }
         }
         guard !moved.isEmpty else { return text }
         let whole = NSRange(text.startIndex..., in: text)
@@ -536,9 +602,47 @@ extension KeyCombo {
 extension View {
     /// The command's key as it stands, or none (see ShortcutStore).
     @MainActor
-    func shortcut(_ id: String) -> some View {
-        keyboardShortcut(ShortcutStore.shared.key(for: id)?.swiftUI)
+    func shortcut(_ id: String?) -> some View {
+        keyboardShortcut(id.flatMap { ShortcutStore.shared.key(for: $0)?.swiftUI })
     }
+
+    /// A button's tooltip with its command's key as it stands, "Downloads
+    /// ⇧⌘J": read from Settings › Shortcuts and drawn again when a key there
+    /// changes. Typed into the text, the keys stayed what they were when
+    /// written, whatever the key had become since. No command, or one with
+    /// no key, and the title alone.
+    @MainActor
+    func shortcutHelp(_ title: String, _ id: String?) -> some View {
+        modifier(ShortcutHelp { $0.tip(title, id) })
+    }
+
+    /// The same, for a tooltip that says the key inside a sentence.
+    @MainActor
+    func shortcutHelp(_ text: @escaping (ShortcutStore) -> String) -> some View {
+        modifier(ShortcutHelp(text: text))
+    }
+}
+
+/// Watches the keys, so the tooltip follows a change at once (see
+/// View.shortcutHelp).
+private struct ShortcutHelp: ViewModifier {
+    @ObservedObject private var keys = ShortcutStore.shared
+    let text: (ShortcutStore) -> String
+
+    func body(content: Content) -> some View {
+        content.help(text(keys))
+    }
+}
+
+extension ShortcutStore {
+    /// "Title   ⇧⌘J", or the title alone while the command has no key.
+    func tip(_ title: String, _ id: String?) -> String {
+        guard let id, let key = key(for: id) else { return title }
+        return "\(title)   \(key.display)"
+    }
+
+    /// The command's key as a menu shows it, or nil with none.
+    func display(_ id: String) -> String? { key(for: id)?.display }
 }
 
 extension Command {

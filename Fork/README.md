@@ -6,10 +6,6 @@ and how to bring in upstream's updates.
 
 ## What the fork adds
 
-- **Zen's spaces and profiles.** Settings › Import, then Zen, brings over Zen's workspaces as spaces. Each space
-  keeps its pinned tabs, nested folders and open tabs. Essentials become pins, and containers become profiles.
-  The next section says how each part maps.
-
 - **News of upstream releases, without installing them.** Search checks officecommun.com at launch and every hour
   for a newer version, and installs it on its own. Manifold still checks. When upstream is ahead, a line at the foot
   of the window says "Upstream released Search 1.0.15. Pull it into your copy to update." Nothing is downloaded or
@@ -38,7 +34,7 @@ and how to bring in upstream's updates.
 - **A long row of tabs stays smooth.** Past 100 rows the column builds only the rows in sight, loose, in a group or
   pinned, as Zen and Firefox lay out only the tabs that show. With 1,700 tabs in one space, selecting a tab held
   the window for 370–460 ms and now 24; in 10 open groups, 393–433 ms and now 54–82 (`Tests/many_tabs.py`, with
-  `--groups` for the second, three runs of each). A Zen folder brought over folded stays folded.
+  `--groups` for the second, three runs of each).
 - **A big space costs only what changes.** Three costs grew with every tab in the space, whatever showed.
   - After every change of layout, AppKit works out which parts of the title bar the content covers. SwiftUI
     answers by walking every view in the window. With 1,700 rows drawn this was about half of the main thread's
@@ -82,13 +78,10 @@ and how to bring in upstream's updates.
 - **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
   Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
   can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
-- **A menu opened on one of several picked tabs acts on all of them.** Tabs picked with ⌘- or ⇧-click are pinned,
-  unpinned, made rows or squares, put in a folder, shared with every space, moved to a space or a window (one new
-  window for all), duplicated, muted and put to sleep together, and the item says how many ("Pin 3 Tabs"). New
-  Folder pins the picked tabs not yet pinned and puts them all in it. Carried onto the pinned rows, among the folders
-  or back to the tabs, all the picked tabs go together, in their order. The menu bar's Pin Tab does the same when
-  the tab on screen is picked. Upstream already carried them in a drag, into a
-  group, into Split View and when closing (`PickedActions.swift`, `Tests/picked_tabs.py`).
+- **Several picked tabs, beyond upstream's menu for them.** Upstream's menu for tabs picked with ⌘- or ⇧-click acts
+  on all of them, and a drag into a group or a folder takes them all. Here the menu bar's Pin Tab and Unpin Tab do the
+  same when the tab on screen is picked, a drag across the line between pins and tabs takes them all, in their order,
+  and upstream's "Unpin 3 Tabs" keeps their order (`PickedActions.swift`, `Tests/picked_tabs.py`).
 - **The New Tab row is the new tab**, as in Arc and Zen. With new tabs at the top, an empty tab has no row of its own:
   the New Tab row stands for it, lit while you're on it, and takes what you type. It has no cross and can't be
   carried. A page opened from it gets its own row, first under it. ⌘W on it with no other tab beside it leaves it
@@ -99,16 +92,15 @@ and how to bring in upstream's updates.
   the space is on screen: same name, same order, folded if the group was. Nothing is closed or loaded (Settings ›
   Tabs › Tab groups become folders, on by default; `GroupsAsFolders.swift`, `Tests/groups_as_folders.py`).
 - **Keep one pin awake.** Right-click a pinned row or square and select **Keep This Pin Awake**. A coffee cup
-  marks it across windows and spaces. Other idle pins follow the tab sleep timer. Settings › Tabs › Pinned rows
+  marks it across windows and spaces. Other idle pins follow the tab sleep timer. The mark stays on this Mac: Sync
+  leaves it out, since a Mac running plain Search would clear it on every pass. Settings › Tabs › Pinned rows
   in folders sleep still controls whether folder rows in the current space can sleep.
 - **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
   it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
   upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
   beside it (Settings › Tabs › Closing a tab with nothing to go back to opens a new tab, on by default;
   `CloseToNewTab.swift`, `Tests/close_to_new_tab.py`).
-- **Tabs wear their space's colour.** In a space with a colour, the live tab, the tab under the pointer, the pinned
-  squares and the live square take the same faint share of it as the column does, so they keep their contrast
-  without turning grey in every space (`TintedGreys.swift`). The column has a little more room under its top row.
+- **A little more room under the column's top row.**
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`).
 - **Tabs holding no page are grey and faint**, so what costs nothing is seen to.
@@ -148,78 +140,30 @@ and how to bring in upstream's updates.
   ("Search Tabs…", "Search with Google") keeps its word, and so do the parts that check upstream's own signed
   files. The rename is not a hand edit: `Fork/rebrand.py` holds it as rules (see "Keeping up with upstream").
   `Fork/migrate-from-search.sh` copies a Search's data, settings, sign-ins and cookies to Manifold's places, once.
-- **Where each extension runs.** As Chrome's "Site access" and Safari's per-website permissions. In Settings ›
-  Extensions, the arrow beside an extension (or Site Access… in its … menu) unfolds three choices. On all sites runs
-  it everywhere its manifest asks, as before, and is the default. On specific sites runs it only on the sites you
-  list; youtube.com covers its subdomains too. A listed site the extension never asked for is marked, since it can't
-  run there. When you click it runs it on a page only after you click its button there, for that tab until it goes to
-  another site; sites you list still run without a click. A list of sites it never runs on beats all three. A
-  right-click on its toolbar button offers Allow on and Don't Allow on the site in front, which reloads the page, and
-  Site Access…. Open pages keep what a script already did until they reload, and the panel offers to reload the ones
-  a change applies to. Saved per extension under `manifold.extensionSites.<id>`, kept across updates and reloads,
-  forgotten when the extension is removed. `Tests/extension_sites.py` checks every choice on two hosts.
-- **1Password unlocks with its desktop app**, and Touch ID with it. 1Password's helper program, which Manifold
-  starts for the extension, refuses a browser it can't find above itself in its process group. Foundation's
-  `Process` starts every child in a group of its own, so the helper refused Manifold every time and the extension
-  never reached the app. Manifold now starts native messaging hosts in its own group, as Chrome does
-  (`HostProcess.swift`, `Tests/SearchTests/HostProcessTests.swift`). 1Password also has to trust the browser once:
-  in 1Password, Settings › Browser › Add Browser, then Manifold in Applications.
-- **Google Scholar PDF Reader draws papers, also after a pause.** It had two problems. First, WebKit ignores the
-  manifest's sandbox for the reader's loader frame and pauses drawing in it, so the package is mended as it is
-  prepared (`ScholarReader.swift`). Second, WebKit stops an idle extension worker after half a minute, and a worker
-  started again while one of its extension's pages is framed in a website's tab has no extension APIs. The reader
-  is such a page in every PDF's tab, so after a pause the worker was dead: every PDF opened came up blank, and
-  signing in got no answer. A framed extension page now tells its worker every 15 seconds that it is there, which
-  keeps the worker running until the last such tab closes or sleeps (`FramedWorkerKeepalive.swift`,
-  `Tests/scholar_reader.py`, which needs the network).
-- **Handoff from Safari on iPhone and iPad.** A page open in Safari on your iPhone shows at the end of the Mac's
-  Dock under Manifold, when Manifold is the Mac's default browser, and a click opens it here as a link from another
-  app would. Both devices need the same Apple Account, Bluetooth and Wi-Fi on, and Handoff allowed (Mac: System
-  Settings › General › AirDrop & Handoff; iPhone: Settings › General › AirPlay & Continuity). Apple's iCloud sync
-  of tabs and bookmarks is closed to other apps; Handoff is the part of it a browser can take.
+- **Google Scholar PDF Reader: two repairs.** WebKit ignores the manifest's sandbox for the reader's loader frame and
+  pauses drawing in it, so the package is mended as it is prepared (`ScholarReader.swift`). WebKit also stops an
+  idle extension worker after half a minute, and a worker started again while one of its extension's pages is
+  framed in a website's tab has no extension APIs. A framed extension page now tells its worker every 15 seconds
+  that it is there (`FramedWorkerKeepalive.swift`). `Tests/scholar_reader.py`, which needs the network, passes.
+
+## Taken from upstream
+
+The fork once had its own version of these. Upstream now has them, so the fork uses upstream's:
+
+- the Zen import (spaces, pinned tabs, folders, Essentials and open tabs), since upstream 1.0.16;
+- Handoff, both ways (Settings › General);
+- where each extension runs (Settings › Extensions, an extension's Runs on menu);
+- the menu for several picked tabs;
+- the column's greys taking a space's colour.
 
 ## Roadmap
 
-Everything planned so far is built. Possible next steps, none started:
-
-- Handoff to the iPhone, which Apple allows only for apps signed with a developer team.
-
-## How Zen maps onto Search
-
-Zen keeps its spaces, tabs and folders in `zen-sessions.jsonlz4`, inside each Firefox profile folder. That file is
-JSON compressed with LZ4 behind an 8-byte `mozLz40` header. Zen lists its containers in `containers.json`. A
-container is a cookie jar of its own, so a site you sign in to in one container is signed out in another. Search
-calls the same thing a profile.
-
-| In Zen | In Search |
-|---|---|
-| A workspace | A space with the same name. Its emoji picks the nearest of Search's space icons. |
-| The container most of your workspaces open in | The profile you already have. No new profile is made for it. |
-| Any other container a workspace opens in | A new profile with the container's name, holding that workspace |
-| Essentials | Pins in every space, or only in their container's spaces when Zen keeps Essentials apart by container |
-| A pinned tab | A pin at the address it was pinned at, which is where Zen takes it back to |
-| A folder, nested or not | A tab group, or a folder of pinned rows when Settings › Spaces & Pins › Folders in pinned rows is on. The import sheet offers to turn that on. |
-| An open tab | An asleep tab at the end of its space's row |
-
-Glance tabs, the empty placeholders Zen keeps in empty folders, live-folder items and non-web pages stay behind.
-A page pinned twice in one space comes in once. Running the import again adds only what is missing.
-
-Zen's bookmarks, history and saved passwords were already imported by upstream, through its Firefox reader.
-
-`python3 Tests/zen_spaces.py --from "<a Zen profile folder>"` imports a copy of a real profile into a throwaway
-test world and prints what came over. Your own browser data is never touched. On the Zen profile this was built
-against, it brought 6 spaces, 2 new profiles, about 1,950 pins and 71 open tabs.
+Everything planned so far is built.
 
 ## Keeping up with upstream
 
-The fork adds new files rather than editing upstream's. The Zen import lives in `Sources/Search/ImportZen.swift`. Its
-tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Upstream files carry only small hooks:
+The fork adds new files rather than editing upstream's. Upstream files carry only small hooks:
 
-- `ImportArc.swift`: two optional fields on the sidebar model, and a fallback to Zen in the two functions that ask
-  for Arc's sidebar;
-- `Browser.swift`: in `takeArc`, profile names taken from the sidebar, and a space's open tabs added after its
-  pinned ones;
-- `ImportPanel.swift`: three strings that said "Arc" now say the browser's name;
 - `Updater.swift`: two lines in `check` that hand a found release to `ManifoldUpdates.swift`;
 - `build.sh`: the name people see, Manifold, in four lines, and the mark copied into the app; `Icon/icon.swift`: the
   mark from `Fork/mark.svg` when it is there;
@@ -228,8 +172,7 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   feedback, and two in `SettingsIndex.swift` that hide the install switch;
 - for Manifold's defaults (`ManifoldDefaults.swift`): one line in `Store.swift` that registers them, and one in
   `Prefs.swift` for the pins' glyph, which can't be registered (a value there tells upstream the app ran before);
-- `build.sh`: one plist key, NSUserActivityTypes, for Handoff (`Handoff.swift`), and five lines that sign with the
-  Apple Development certificate when there is no Developer ID;
+- `build.sh`: five lines that sign with the Apple Development certificate when there is no Developer ID;
 - for pins at the top (`SharedPins.swift`): three lines in `reconcilePins` in `Browser.swift` (a shared pin's tab
   taken from another space, and left open while another space holds it), the same check in the two lines of
   `Spaces.swift` that put a space's row away, one line in `Links.swift` that starts it at launch, and its switch in
@@ -286,30 +229,29 @@ tests are `Tests/SearchTests/ImportZenTests.swift` and `Tests/zen_spaces.py`. Up
   entry and switch beside the one above;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
-- for the tinted greys (`TintedGreys.swift`): `SideBar.greys` in `Side.swift`, and 6 points under the top row;
+- 6 points under the top row in `Side.swift`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
-- for the picked tabs (`PickedActions.swift`): the items of the tab menu in `TabBar.swift` (`TabMenu`) call
-  `…Picked` instead of the one-tab call, as do the pin items in `App.swift` and `Shortcuts.swift`, and the column's
-  `land` and `folderLand` in `Side.swift`;
+- for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
+  `land` in `Side.swift` call `…Picked`; in `TabBar.swift`, "Unpin N Tabs" goes last first;
 - for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in
-  `PinFolders.swift`, `pinRowLines` and `movePin` in `BrowserPinFolders.swift`, and the heading carried in
-  `Side.swift`; Zen's folded state in `ImportArc.swift`, `ImportZen.swift` and `PinFolders.swift`;
+  `PinFolders.swift`, `pinRowLines` in `BrowserPinFolders.swift`, one line in `movePins` in `MovePicked.swift`, the
+  heading carried in `Side.swift` (in place of upstream's folder move, which it covers), and one line each in
+  `SyncMerge.swift` and `ICloudSync.swift` that keep a folder's place when a sync rebuilds it;
+- for Keep This Pin Awake: `keepsPinAwake` on `Tab`, `keepAwake` on `PinDef` (kept from this Mac's copy in
+  `SyncMerge.swift`), `setPinAwake` in `Browser.swift`, a rule in `awake(because:)` in `Sleep.swift`, the item in the
+  pin's menu and the cup in `TabBar.swift` and `Side.swift`;
 - for the column's mode (`SidebarModes.swift`): the top of the column in `Side.swift`;
-- for where each extension runs (`ExtensionSites.swift`): in `Extensions.swift`, one line in `grantSites` that grants
-  only the sites you allow, a `defer` at the top of `fence` that lays the never-list down after every grant, one line
-  in `remove`, and one line in the toolbar button's menu (`ExtensionActions`); in `ExtensionsUI.swift`, the panel
-  under each extension's line, its arrow, a Site Access… item and the summary in its detail; a find-only entry and
-  its group in `SettingsIndex.swift`; test actions in `ForkBench.swift`;
-- for native messaging hosts (`HostProcess.swift`): one line in `ExtensionNative.swift`, the type of HostPipe's
-  `process`;
 - for the Scholar reader and framed workers (`ScholarReader.swift`, `FramedWorkerKeepalive.swift`): in
   `ExtensionShims.swift`, one line in `prepare`, the keepalive added to the shim in `shim(for:)`, and `preparation`
-  raised;
+  set to a value of the fork's own ("8+manifold.1"), so it never equals one upstream uses;
 - for the row of spaces (`SpaceStrip.swift`): the foot of the column in `Side.swift` (the row in place of the
   space button and the badge, and the room it takes from pinned extensions), the space menu's Profile item in
   `Spaces.swift`, its switch in `SettingsIndex.swift` and `Settings.swift`, and one line in `Bench.swift` that
-  hands the fork's own test actions to it.
+  hands the fork's own test actions to it; upstream's own buttons for spaces stand aside while the row shows;
+- for one page in every window beside upstream's "Same tabs in every window": that setting is greyed out in
+  `SettingsIndex.swift` while ours is on, so only one of the two rewrites the rows;
+- for the column's lists worked out once a change: `looseRow` in `Spaces.swift` goes through `ColumnMemo`.
 
 The rename from Search to Manifold is the exception: it touches about 400 lines of upstream's files, and it is
 kept as rules in `Fork/rebrand.py` rather than as edits. After a merge, the script settles every conflict where
@@ -321,12 +263,13 @@ To bring in upstream's changes, when Manifold says upstream released a new versi
 ```
 git fetch upstream
 git merge upstream/main               # stops if anything conflicts
-python3 Fork/rebrand.py resolve       # settles the conflicts that are only the rename
+python3 Fork/rebrand.py resolve       # settles the conflicts that are only the rename (run it first: it
+                                      # resets every file still unmerged, so `git add` each one you settle)
 python3 Fork/rebrand.py apply         # renames what upstream added
 git status                            # what is left is a real conflict: fix it by hand
 swift build && swift test && ./build.sh \
   && python3 Tests/space_strip.py && python3 Tests/shared_pages.py && python3 Tests/shared_pins.py \
-  && python3 Tests/zen_spaces.py && python3 Tests/extension_sites.py && python3 Tests/extension_spaces.py
+  && python3 Tests/extension_spaces.py && python3 Tests/picked_tabs.py
 git commit
 ```
 
@@ -361,14 +304,14 @@ Desktop & Dock › Default web browser.
   can still move tabs from one window to the other for extensions.
 - A click on a page's picture brings its window to the front. The page takes the click after that.
 - A picture is redrawn four times a second, so a video seen in it moves in steps.
-- An extension set to run when you click it gets WebKit's activeTab permission for as long as that is chosen, even
-  when its manifest didn't ask for it, because WebKit only grants a clicked page to an extension holding it. A site
-  given at run time through permissions.request is kept with On all sites and taken back by the other two choices.
 - A worker that WebKit stops for another reason while one of its extension's pages is framed in a website's tab,
   such as a crash of its process, still can't start again until that tab is reloaded or closed.
 - After you sign in from Scholar PDF Reader, the Scholar tab it opened stays open; in Chrome it closes itself.
-- Handoff from the iPhone was built from Apple's documentation and checked as far as the app's own side goes. It
-  has not been tried with a real iPhone yet.
+- Google Scholar PDF Reader still fails in daily use (a blank reader, no sign-in), although its test passes in a
+  hidden probe. The cause is not found yet.
+- 1Password doesn't connect to its desktop app in Manifold, while it does in upstream's Search. 1Password's log
+  says it doesn't recognise the browser. Manifold is signed with an Apple Development certificate and Search with a
+  Developer ID, which is the likely difference; it is not confirmed.
 
 ## Releasing
 
