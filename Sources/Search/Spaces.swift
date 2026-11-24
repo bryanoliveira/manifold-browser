@@ -1003,14 +1003,14 @@ struct SpaceButtons: View {
     /// One space still has its button: it is the way to the menu, and to
     /// New Space…, now that the dot is gone.
     @MainActor static func count(_ prefs: Preferences, _ spaces: [Space]) -> Int {
-        prefs.showsSpaceButtons ? spaces.count : 0
+        prefs.showsSpaceButtons ? SpaceStrip.count(spaces) : 0  // Manifold: every profile's (SpaceStrip.swift)
     }
 
     var body: some View {
         if SpaceButtons.count(browser.prefs, browser.spaces) > 0 {
             let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
             layout {
-                ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
+                ForEach(Array(SpaceStrip.listed(browser).enumerated()), id: \.element.id) { index, space in  // Manifold: SpaceStrip.swift
                     SpaceButton(browser: browser, space: space, index: index, current: space.id == (browser.spaceHeading ?? browser.spaceID),
                                 squeezes: squeezes)
                 }
@@ -1062,6 +1062,7 @@ private struct SpaceButton: View {
         }
         .accessibilityLabel(space.name)
         .accessibilityAddTraits(current ? .isSelected : [])
+        .overlay(SpaceRightClick { SpaceStrip.openMenu(browser, space) })  // Manifold: its menu (SpaceStrip.swift)
     }
 }
 
@@ -1128,7 +1129,7 @@ enum SpaceMenu {
         // It switches the window's profile, the one ticked; it doesn't move
         // the space, so it isn't named like one of the space's own settings.
         // Manifold: with the row of spaces, the space's own profile.
-        if Profiles.shared.several, SpaceStrip.shows(browser) { SpaceStrip.addProfileItems(to: menu, for: browser) }
+        if Profiles.shared.several, browser.prefs.showsSpaceButtons { SpaceStrip.addProfileItems(to: menu, for: browser) }
         else if Profiles.shared.several {
             menu.addItem(.separator())
             let profiles = NSMenu()

@@ -38,7 +38,6 @@ struct PinDef: Codable, Equatable {
     /// was until idea 937. Nil for a pin written before, whose title is
     /// taken once more from its pinned page, then kept.
     var titled: Bool? = nil
-    var keepAwake: Bool? = nil
 }
 
 @MainActor

@@ -50,7 +50,8 @@ extension Browser {
         case .listed(let at):
             for each in going where pinDropped(each, listed: true, at: at + placed) { placed += 1 }
             guard showsPinFolderRows else { break }
-            if let place = folderPlace { movePin(tab, to: place) }  // upstream's carries the picked rows else { arrangePinFolders() }
+            // upstream's movePin carries the other picked rows itself.
+            if let place = folderPlace { movePin(tab, to: place) } else { arrangePinFolders() }
         case .loose(let drawn):
             let at = NewTabRow.place(drawn, in: self)
             // Each to the same place, the last first: upstream's move there

@@ -345,14 +345,15 @@ enum SettingsIndex {
         .init(id: "tabs.newAfterLast", group: "closing", icon: "plus.rectangle.on.rectangle",
               title: "Leave a new tab when the last tab closes", detail: "Otherwise you land on a pinned tab",
               keys: ["tabs.newAfterLast"], words: ["last tab"]),
-        // Manifold (GroupsAsFolders.swift, FolderPinSleep.swift).
+        // Manifold (GroupsAsFolders.swift, PinSleep.swift).
         .init(id: GroupsAsFolders.key, group: "newtabs", icon: "folder",
               title: "Tab groups become folders", detail: "Folders of pinned rows, as in Arc and Zen. Takes effect at the next launch",
               more: "A space's groups become folders the first time it is on screen: same name, same order, folded if the group was. Nothing is closed or loaded. Turned off, groups come back and the folders made stay folders.",
               keys: [GroupsAsFolders.key], words: ["groups", "folders", "tab groups", "arc", "zen"]),
-        .init(id: FolderPinSleep.key, group: "newtabs", icon: "moon.zzz",
-              title: "Pinned rows in folders sleep", detail: "Use the tab sleep timer for folder rows unless you mark the pin to stay awake",
-              keys: [FolderPinSleep.key], words: ["sleep", "folders", "pinned", "memory"]),
+        .init(id: PinSleep.key, group: "newtabs", icon: "moon.zzz",
+              title: "Pins sleep like other tabs", detail: "Each pin follows the tab sleep timer. Keep a site awake from its Site Information card",
+              more: "Off, as in Search: every pin in the space on screen stays awake.",
+              keys: [PinSleep.key], words: ["sleep", "folders", "pinned", "pins", "memory", "awake"]),
         // Manifold (CloseToNewTab.swift).
         .init(id: CloseToNewTab.key, group: "closing", icon: "plus.square.dashed",
               title: "Closing a tab with nothing to go back to opens a new tab", detail: "Otherwise you land on the tab beside it",
@@ -512,11 +513,6 @@ enum SettingsIndex {
               title: "Spaces", detail: "Separate sets of tabs, switched with ⌃1–⌃9 or a swipe",
               more: "Each space can be signed in where the others are or start afresh. Mission Control's own Control-1 to Control-9, if you turned them on, take those keys first.",
               keys: ["spaces"], words: ["workspaces", "profiles"]),
-        // Manifold (SpaceStrip.swift).
-        .init(id: SpaceStrip.key, group: "spaces", icon: "circle.grid.3x3",
-              title: "Spaces at the foot of the column", detail: "Every space as an icon under the tabs, one click away, as in Arc and Zen",
-              more: "Right-click a space for its menu, where its profile is chosen too. Spaces of every profile are listed, so this also turns on Profiles in one window.",
-              keys: [SpaceStrip.key], words: ["arc", "zen", "space switcher", "space icons", "workspaces"], parent: "spaces"),
         .init(id: "spaces.commandNumbers", group: "spaces", icon: "command",
               title: "⌘1–⌘9 switch spaces", detail: "Tabs move to ⌃1–⌃9, as in Arc",
               more: "The two sets of keys swap places. A space's key you changed in Keyboard & Mouse › Shortcuts stays as you set it. Mission Control's own Control-1 to Control-9, if you turned them on, take those keys first.",
@@ -867,7 +863,7 @@ enum SettingsIndex {
         case "passwords.fill.prove": return prefs.fillsPasswords
         case "toolbar.left", "tabs.compact": return !prefs.sidebar
         case "profiles.oneWindow": return Profiles.shared.several
-        case "spaces.links", "links.ask", "spaces.buttons", SpaceStrip.key: return prefs.usesSpaces
+        case "spaces.links", "links.ask", "spaces.buttons": return prefs.usesSpaces
         case SharedPages.liveKey: return SharedPages.wanted  // Manifold
         case "tabs.mirror": return !SharedPages.wanted  // Manifold: one of the two ways at a time
         case "updates.auto": return !ManifoldUpdates.onlyTells  // Manifold installs nothing

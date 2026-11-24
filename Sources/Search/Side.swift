@@ -1691,6 +1691,7 @@ struct SideBar: View {
                 if NewTabRow.on(browser) { browser.newTab() } else { browser.launch() }
             }
                 .shortcutHelp("New Tab", "file.newTab")
+                .overlay { RightClick(menu: columnMenu) }
                 .padding(.top, SideBar.gap)
         }
     }
@@ -1772,14 +1773,11 @@ private struct SideFoot: View {
             }
         } else {
             HStack(spacing: 2) {
-                // Manifold: the spaces as a row of icons (SpaceStrip.swift).
-                if SpaceStrip.shows(browser) { SpaceStripView(browser: browser) } else {
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
                 if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
-                }
                 ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live)
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
-                if !SpaceStrip.shows(browser) { SpaceButtons(browser: browser, squeezes: true) }  // Manifold
+                SpaceButtons(browser: browser, squeezes: true)
                 // Only while a download is running, and a moment after.
                 FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live)
                 // With a button per space the row is centred under the
@@ -1829,7 +1827,7 @@ private struct SideFoot: View {
         if prefs.showsProfileDoor { kept += 1 }
         // Up, downloads keep their place whether running or not.
         if up || FetchDoor.shows(fetches, prefs, hanging: browser.downloadsHanging) { kept += 1 }
-        let free = (up ? width : width - 2 * 10) + 2 - CGFloat(kept) * door - SpaceStrip.taken(browser)  // Manifold
+        let free = (up ? width : width - 2 * 10) + 2 - CGFloat(kept) * door
         return max(0, Int((free / door).rounded(.down)))
     }
 }
@@ -1997,7 +1995,6 @@ private struct PinSquare: View, Equatable {
         .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
                      icon: scale * 16 / 34, ring: squareGround)
         .frame(width: width, height: height)
-        .overlay(alignment: .bottomLeading) { if tab.keepsPinAwake { AwakePinIndicator().padding(2) } }
         .background {
             Group {
                 if live {
@@ -2042,6 +2039,7 @@ private struct PinSquare: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
+        // Put down, like ⌘W; a second time, closed (Manifold: Browser.closeTab).
         .overlay { MiddleClick { browser.closeTab(tab) } }
         .onHover { hovering = $0 }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
@@ -2144,7 +2142,9 @@ private struct SideRow: View, Equatable {
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.showsAddress) : nil }
     private var atRest: Bool { rest != nil }
-    private var closable: Bool { !NewTabRow.standsFor(tab, in: browser) }  // Manifold
+    /// Manifold: a pin already put down keeps its cross, which closes it
+    /// (Browser.closeTab); upstream drew none (#1050). Not the New Tab row's.
+    private var closable: Bool { !NewTabRow.standsFor(tab, in: browser) }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something.
@@ -2177,7 +2177,6 @@ private struct SideRow: View, Equatable {
                             // it back (PinIconHome).
                             .modifier(PinIconHome(browser: browser, tab: tab, enabled: interactive))
                     }
-                    if tab.keepsPinAwake { AwakePinIndicator() }  // Manifold
                     if tab.bench, !tab.agent {
                         // A script's tab, not yours.
                         Image(systemName: "flask")
@@ -2267,6 +2266,10 @@ private struct SideRow: View, Equatable {
             if !editing {
                 ZStack {
                     if hovering && closable {
+                        // A pinned row is put down, not closed (see
+                        // Browser.close), and says so, as Arc's does; so is
+                        // a grouped tab's page while it is open (closeTab).
+                        // Manifold: put down already, a cross that closes it.
                         Image(systemName: (tab.pin != nil || putsAway) && !tab.asleep ? "minus" : "xmark")
                             .font(.system(size: 8, weight: .semibold))
                             .foregroundStyle(Palette.muted)

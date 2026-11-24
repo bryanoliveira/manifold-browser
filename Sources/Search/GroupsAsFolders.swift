@@ -12,7 +12,7 @@ import Foundation
 // rows the first time the space is on screen, by Pin Every Group as a Folder
 // (GroupToFolder.swift): same name, same order, folded if the group was.
 // Nothing is closed or loaded. Rows in folders sleep like other tabs
-// (FolderPinSleep.swift), as the grouped tabs did.
+// (PinSleep.swift), as the grouped tabs did.
 //
 // Settings › Tabs › Tab groups become folders; on by default
 // (ManifoldDefaults.swift), off in a test run, so upstream's tests see

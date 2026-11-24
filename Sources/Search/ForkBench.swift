@@ -5,7 +5,8 @@ import WebKit
 // Manifold: the bench's `space` actions of the fork's own, on a test run only
 // (Bench.swift hands them here). Nil goes on to the space's usual answer.
 //   "profile"  moves the space on screen to the profile named `name`
-//   "strip"    turns the row of spaces on or off (`on`)
+//   "strip"    turns the buttons for spaces on or off (`on`), and says
+//              which spaces have a button (SpaceStrip.swift)
 //   "shared"   every window's row and which of its pages it holds live, for
 //              One page in every window (SharedPages.swift)
 //   "extensions" how many tabs the extensions' record follows and holds
@@ -23,9 +24,10 @@ enum ForkBench {
             browser.moveSpace(browser.spaceID, toProfile: profile.id)
             return nil
         case "strip":
-            SpaceStrip.on = request["on"] as? Bool ?? true
-            browser.prefs.objectWillChange.send()
-            return nil
+            if let on = request["on"] as? Bool { browser.prefs.spaceButtons = on }
+            return ["shown": browser.prefs.showsSpaceButtons,
+                    "buttons": browser.prefs.showsSpaceButtons ? SpaceStrip.listed(browser).map(\.name) : [],
+                    "count": SpaceButtons.count(browser.prefs, browser.spaces)]
         case "shared":
             return ["on": SharedPages.on, "windows": Browsers.all.enumerated().map { n, other -> [String: Any] in
                 let pictures = other.window.map { pictureCount(in: $0.contentView) } ?? 0

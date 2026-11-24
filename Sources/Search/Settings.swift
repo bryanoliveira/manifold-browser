@@ -713,7 +713,7 @@ struct SettingsPanel: View {
             Switch(on: Binding(get: { Store.settings.bool(forKey: NewTabRow.key) },
                                set: { Store.settings.set($0, forKey: NewTabRow.key); prefs.objectWillChange.send() }))
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
-        case GroupsAsFolders.key, FolderPinSleep.key:  // Manifold
+        case GroupsAsFolders.key, PinSleep.key:  // Manifold
             Switch(on: Binding(get: { Store.settings.bool(forKey: id) },
                                set: { Store.settings.set($0, forKey: id); prefs.objectWillChange.send() }))
         case CloseToNewTab.key:  // Manifold
@@ -844,7 +844,6 @@ struct SettingsPanel: View {
                 .disabled(!arcHere)
                 .opacity(arcHere ? 1 : 0.4)
         case "spaces": Switch(on: $prefs.usesSpaces)
-        case SpaceStrip.key: Switch(on: Binding(get: { SpaceStrip.on }, set: { SpaceStrip.on = $0; prefs.objectWillChange.send() }))
         case "spaces.commandNumbers": Switch(on: $prefs.spacesOnCommand)
         case "profiles": Pill("New Profile…") { ProfileMenu.askNew() }
         case "profiles.oneWindow": Switch(on: $prefs.profilesInOneWindow)

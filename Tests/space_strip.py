@@ -1,19 +1,19 @@
-"""The spaces at the foot of the column, and a space moved to another profile
-(Sources/Search/SpaceStrip.swift).
+"""Upstream's buttons for spaces with the fork's layer: every profile's
+spaces, and a space moved to another profile (Sources/Search/SpaceStrip.swift).
 
 Build first (`./build.sh`), then `python3 Tests/space_strip.py`. A hidden probe
-in a world of its own gets three spaces and a second profile, and is checked
-for:
-- Profiles in one window turned on by the row once there are two profiles;
+in a world of its own, with One button per space and Profiles in one window
+on, gets three spaces and a second profile, and is checked for:
+- a button for every profile's space, in the order of the space menu;
 - the space's menu offering the space's own profile, in place of the window's;
 - a space with a page in it moved to the other profile: gone from this
   profile's list, last in the other's, its page with it, on screen there;
 - a profile's first space staying where it is;
-- pictures of the column with the row on and off, in the scratch folder
+- no buttons with the setting off;
+- pictures of the column with the buttons on and off, in the scratch folder
   given with --pictures (nothing is kept without it).
 """
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -53,14 +53,12 @@ def main():
     folder = sys.argv[sys.argv.index("--pictures") + 1] if "--pictures" in sys.argv else None
     t = sv.T()
     try:
-        sv.setup(spaces=True, sidebar=True)
+        sv.setup(spaces=True, sidebar=True, **{"spaces.buttons": True, "profiles.oneWindow": True})
         sv.launch()
         space("new", name="Work")
         space("new", name="Play")
         made = sv.cmd({"do": "profile", "action": "new", "name": "Hug"})
         t.ok("a second profile", "id" in made, made)
-        merged = wait(lambda: os.popen(f"defaults read {sv.SUITE} profiles.oneWindow 2>/dev/null").read().strip() == "1")
-        t.ok("the row turned Profiles in one window on", merged)
 
         # Work, with a page in it.
         space("go", index=2)
@@ -72,6 +70,9 @@ def main():
         titles = [m["title"] for m in out["menu"]]
         t.ok("the menu offers the space's profile", "Profile: Personal" in titles, titles)
         t.ok("every profile's spaces are listed", out.get("every") == ["Personal", "Work", "Play", "Hug"], out.get("every"))
+        strip = space("strip")
+        t.ok("each has a button", strip.get("buttons") == ["Personal", "Work", "Play", "Hug"], strip)
+        t.ok("and the foot keeps room for all four", strip.get("count") == 4, strip)
         picture("row-on", folder)
 
         hug = next(p["id"] for p in profiles_file() if p["name"] == "Hug")
@@ -99,7 +100,8 @@ def main():
         personal = next(s for s in spaces_file() if s["name"] == "Personal")
         t.ok("Personal's first space stays in Personal", personal.get("profile") is None, personal)
 
-        space("strip", on=False)
+        off = space("strip", on=False)
+        t.ok("with the setting off, no buttons", off.get("buttons") == [] and not off.get("shown"), off)
         time.sleep(0.5)
         picture("row-off", folder)
     finally:

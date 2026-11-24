@@ -1,54 +1,69 @@
 import AppKit
 import SwiftUI
 
-// Manifold: the spaces as a row of icons at the column's foot, as in Arc and
-// Zen. One click goes to a space, whichever profile it is in; a right-click
-// opens that space's menu. The row takes the place of the space's dot and
-// the profile's badge: a space's profile is chosen in the space's own menu,
-// as in Arc, and a click on a space of another profile goes there (see
-// OneWindow.swift, which this turns on).
+// Manifold: upstream's buttons for spaces (Settings › Spaces & Pins › One
+// button per space, SpaceButtons in Spaces.swift), on by default here
+// (ManifoldDefaults), with three things upstream's don't do, as Arc's row
+// does:
 //
-// On unless turned off in Settings › Spaces & Pins, and only with Spaces on
-// and the column down a side with its titles. The column of icons alone
-// keeps the dot. Fork/README.md says why the fork carries it.
+// - With Profiles in one window, every profile's spaces have a button, in
+//   the order of the space menu, and a click on another profile's space goes
+//   there (upstream's goToSpace hands it to switchSpace, OneWindow.swift).
+// - A right-click on any button opens that space's menu.
+// - A space's menu has Profile: the profiles, the space's own ticked;
+//   choosing another moves the space there, with its tabs, pins and folders.
+//
+// The fork had a row of its own until upstream's buttons came (1.0.17).
 
 @MainActor
 enum SpaceStrip {
-    nonisolated static let key = "manifold.spaceStrip"
-    /// Set once the row has turned on Profiles in one window, so turning
-    /// that off again is respected.
-    private static let mergedKey = "manifold.spaceStrip.merged"
+    /// The spaces the buttons show for this window: every profile's with
+    /// Profiles in one window, as `everySpace` lists them; else its own.
+    static func listed(_ browser: Browser) -> [Space] {
+        guard browser.merges else { return browser.spaces }
+        if let kept = made[ObjectIdentifier(browser)], kept.own == browser.spaces { return kept.all }
+        watch()
+        let all = browser.everySpace
+        made[ObjectIdentifier(browser)] = (browser.spaces, all)
+        return all
+    }
 
-    static var on: Bool {
-        get { Store.settings.object(forKey: key) as? Bool ?? true }
-        set {
-            Store.settings.set(newValue, forKey: key)
-            if newValue { merge() }
+    /// How many buttons for a window whose own spaces are `spaces`, for the
+    /// room the foot keeps for them.
+    static func count(_ spaces: [Space]) -> Int {
+        guard OneWindow.on else { return spaces.count }
+        if let every { return max(every, spaces.count) }
+        watch()
+        every = Spaces.read().count
+        return max(every ?? 0, spaces.count)
+    }
+
+    /// Other profiles' spaces are read from the file, so once per change.
+    private static var made: [ObjectIdentifier: (own: [Space], all: [Space])] = [:]
+    private static var every: Int?
+    private static var watching = false
+    private static func watch() {
+        guard !watching else { return }
+        watching = true
+        NotificationCenter.default.addObserver(forName: Spaces.changed, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                made = [:]
+                every = nil
+                for browser in Browsers.all { browser.objectWillChange.send() }
+            }
         }
     }
 
-    /// Whether the foot of this window's column shows the row.
-    static func shows(_ browser: Browser) -> Bool {
-        on && browser.prefs.usesSpaces && !browser.isPopup
-    }
-
-    /// Every profile's spaces in one window, once: what makes a click on a
-    /// space of another profile go there.
-    static func merge() {
-        guard !Store.settings.bool(forKey: mergedKey) else { return }
-        Store.settings.set(true, forKey: mergedKey)
-        if !Shared.prefs.profilesInOneWindow { Shared.prefs.profilesInOneWindow = true }
-    }
-
-    static let cell: CGFloat = 26
-    static let gap: CGFloat = 2
-
-    /// The width the row asks for at the foot, less the dot and the badge
-    /// it stands in for: what the pinned extensions there give up.
-    static func taken(_ browser: Browser) -> CGFloat {
-        guard shows(browser) else { return 0 }
-        let replaced = (Profiles.shared.several ? 1 : 0) + 1
-        return CGFloat(browser.everySpace.count - replaced) * (cell + gap)
+    /// A right-click on a space's button: that space's menu, in the window
+    /// that shows it, gone to first, since the menu is about the space on
+    /// screen.
+    static func openMenu(_ browser: Browser, _ space: Space) {
+        if space.id != browser.spaceID { browser.switchSpace(to: space.id) }
+        let id = space.id
+        DispatchQueue.main.async {
+            let showing = Browsers.all.first { $0.spaceID == id && !$0.tucked && !$0.isPopup } ?? browser
+            SpaceMenu.show(for: showing)
+        }
     }
 
     // MARK: - a space's profile
@@ -136,92 +151,9 @@ enum MenuAction {
     }
 }
 
-/// The row: one icon per space this window can go to, in the order of the
-/// space's menu and ⌃1–⌃9. Scrolls sideways when there are more than fit.
-struct SpaceStripView: View {
-    @ObservedObject var browser: Browser
-    /// Spaces of other profiles, read when the list changes anywhere.
-    @State private var every: [Space] = []
-
-    var body: some View {
-        ScrollViewReader { scroller in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: SpaceStrip.gap) {
-                    ForEach(Array(every.enumerated()), id: \.element.id) { index, space in
-                        SpaceStripIcon(browser: browser, space: space, index: index,
-                                       here: !browser.makingSpace && space.id == browser.spaceID)
-                            .id(space.id)
-                    }
-                }
-            }
-            .frame(maxWidth: CGFloat(every.count) * (SpaceStrip.cell + SpaceStrip.gap))
-            .onChange(of: browser.spaceID) { _, id in
-                withAnimation(Motion.quick) { scroller.scrollTo(id) }
-            }
-        }
-        .onAppear {
-            every = browser.everySpace
-            if Profiles.shared.several { SpaceStrip.merge() }
-        }
-        .onChange(of: browser.spaces) { _, _ in every = browser.everySpace }
-        .onReceive(NotificationCenter.default.publisher(for: Spaces.changed)) { _ in
-            // A new profile is written with its first space: from then on
-            // there are spaces of other profiles to list.
-            DispatchQueue.main.async {
-                if Profiles.shared.several { SpaceStrip.merge() }
-                every = browser.everySpace
-            }
-        }
-    }
-}
-
-private struct SpaceStripIcon: View {
-    @ObservedObject var browser: Browser
-    let space: Space
-    let index: Int
-    let here: Bool
-    @State private var hovering = false
-
-    var body: some View {
-        Button { browser.switchSpace(to: space.id) } label: {
-            Image(systemName: space.symbol)
-                .font(.system(size: 12, weight: here ? .semibold : .medium))
-                .foregroundStyle(space.tint ?? (here || hovering ? Palette.ink : Palette.muted))
-                .opacity(here || hovering ? 1 : 0.75)
-                .frame(width: SpaceStrip.cell, height: SpaceStrip.cell)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(here ? (space.tint.map { $0.opacity(0.18) } ?? Palette.hover)
-                                   : (hovering ? Palette.hover : .clear))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(index < 9 ? "\(space.name)   ⌃\(index + 1)" : space.name)
-        .accessibilityLabel(space.name)
-        .accessibilityAddTraits(here ? .isSelected : [])
-        .overlay(StripRightClick { menu() })
-        .animation(Motion.quick, value: hovering)
-        .animation(Motion.quick, value: here)
-    }
-
-    /// The space's own menu: its name, icon, colour, profile and the rest.
-    /// A space not on screen is gone to first, as the menu is about the one
-    /// on screen.
-    private func menu() {
-        if !here { browser.switchSpace(to: space.id) }
-        let id = space.id
-        DispatchQueue.main.async {
-            let showing = Browsers.all.first { $0.spaceID == id && !$0.tucked && !$0.isPopup } ?? browser
-            SpaceMenu.show(for: showing)
-        }
-    }
-}
-
 /// A right-click over an icon, and only that: every other click and the
 /// hover fall through to the button beneath (as Side.swift's RightClick).
-private struct StripRightClick: NSViewRepresentable {
+struct SpaceRightClick: NSViewRepresentable {
     let run: () -> Void
 
     func makeNSView(context: Context) -> Catcher { Catcher() }

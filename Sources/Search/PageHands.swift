@@ -564,12 +564,16 @@ struct SwitchMark {
 
     /// The mark is there — or there is nowhere to keep one: a copy built
     /// without Search's provisioning profile has no access group, and
-    /// keeps the switch as it always was.
+    /// keeps the switch as it always was. Manifold: not so here. Manifold
+    /// is built without a profile, and taking "nowhere to keep one" as yes
+    /// let any program you run turn the switch on with a defaults write. So
+    /// the switch holds for the session it is turned on in, and is off
+    /// again at the next launch, with the usual word about it.
     var given: Bool {
         var asked = query
         asked[kSecReturnAttributes as String] = true
         let status = SecItemCopyMatching(asked as CFDictionary, nil)
-        return status == errSecSuccess || status == errSecMissingEntitlement
+        return status == errSecSuccess  // Manifold: a missing entitlement is no mark
     }
 
     func grant() {

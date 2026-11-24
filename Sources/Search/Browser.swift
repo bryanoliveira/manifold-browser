@@ -2340,7 +2340,6 @@ final class Browser: NSObject, ObservableObject {
             newPin.pinID = pinID
             newPin.listed = listed
             newPin.everywhere = everywhere
-            newPin.keepsPinAwake = tab.keepsPinAwake
             newPin.pinFolder = tab.pinFolder
             newPin.name = tab.name
             newPin.pinTitle = tab.pinTitle
@@ -2416,13 +2415,6 @@ final class Browser: NSObject, ObservableObject {
     func endPinEdit() {
         guard editingPin != nil else { return }
         editingPin = nil
-        writeSession(now: true)
-    }
-
-    func setPinAwake(_ tab: Tab, _ on: Bool) {  // Manifold: Keep This Pin Awake
-        guard tab.pin != nil else { return }
-        tab.keepsPinAwake = on
-        if on { _ = tab.wake() }
         writeSession(now: true)
     }
 
@@ -3707,8 +3699,7 @@ final class Browser: NSObject, ObservableObject {
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.pinTitle ?? tab.title, name: tab.name, listed: tab.listed ? true : nil,
                           folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
-                          pair: pinnedPair(of: tab)?.id, titled: tab.pinTitle == nil ? nil : true,
-                          keepAwake: tab.keepsPinAwake ? true : nil)
+                          pair: pinnedPair(of: tab)?.id, titled: tab.pinTitle == nil ? nil : true)
         }
     }
 
@@ -3781,7 +3772,6 @@ final class Browser: NSObject, ObservableObject {
             if tab.name != def.name { tab.name = def.name }
             if def.titled == true { tab.pinTitle = def.title }
             if tab.listed != (def.listed == true) { tab.listed = def.listed == true }
-            if tab.keepsPinAwake != (def.keepAwake == true) { tab.keepsPinAwake = def.keepAwake == true }
             tab.pinFolder = def.folder
             tab.home = URL(string: def.home)
             out.append(tab)
@@ -5216,6 +5206,8 @@ final class Browser: NSObject, ObservableObject {
     /// Close Tabs Below, Clear, Close Group) and every close the browser
     /// makes on its own still closes with close(_:).
     func closeTab(_ tab: Tab) {
+        // Manifold: a pin already put down is closed, the second click of
+        // its cross or middle button (the first put it down).
         if tab.pin != nil && tab.asleep && batching == nil {
             guard tabs.contains(where: { $0 === tab }) else { return }
             unpin(tab)
@@ -5368,7 +5360,7 @@ final class Browser: NSObject, ObservableObject {
                     && home.map { Browser.extensionHost(of: $0) == nil } == true
                 each.rest(at: home, websiteConfiguration: leavesExtension ? websiteConfiguration(for: each) : nil)
             }
-            if activeID == tab.id { leave(tab) }  // Manifold: Keep This Pin Awake closes a pin out of sight
+            if activeID == tab.id { leave(tab) }  // Manifold: a pin put down out of sight leaves you where you are
             writeSession(now: true)
             return
         }
@@ -6764,7 +6756,6 @@ final class Browser: NSObject, ObservableObject {
         // there; with no home, the page it was pinned at would become
         // wherever this swap went; and a pin every space shows would be
         // written back as this space's own (see writeSession).
-        fresh.keepsPinAwake = tab.keepsPinAwake
         fresh.pinID = tab.pinID
         fresh.home = tab.home
         fresh.everywhere = tab.everywhere

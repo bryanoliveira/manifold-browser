@@ -1,5 +1,5 @@
 """Tab groups are folders (Sources/Search/GroupsAsFolders.swift), and rows in
-folders sleep like other tabs (Sources/Search/FolderPinSleep.swift).
+folders sleep like other tabs (Sources/Search/PinSleep.swift).
 
 Build first (`./build.sh`), then `python3 Tests/groups_as_folders.py`. A hidden
 probe in a world of its own starts with groups off as a setting of the fork's:

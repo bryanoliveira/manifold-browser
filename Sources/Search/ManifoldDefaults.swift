@@ -38,14 +38,15 @@ enum ManifoldDefaults {
         "sidebar.width": 273.5,
         "spaces": true,
         // Tabs: new ones at the top of the tabs, under the pins, the row
-        // that makes them there too; the title on the tab you're on; links
-        // opened in front beside their page; a new tab left when the last
-        // one closes; reading time shown.
+        // that makes them there too; the title on the tab you're on; a new
+        // tab left when the last one closes; reading time shown.
         "tabs.newPlace": "top",
         "tabs.address": false,
-        "tabs.frontBeside": true,
         "tabs.newAfterLast": true,
         "tabs.reading": true,
+        // One button per space at the column's foot, every profile's
+        // (SpaceStrip.swift).
+        "spaces.buttons": true,
         // Lighter motion.
         "motion.light": true,
         // Each window opens on a new tab at launch (ManifoldLaunch.swift).
@@ -56,7 +57,7 @@ enum ManifoldDefaults {
         // (CloseToNewTab.swift).
         "manifold.closeToNewTab": true,
         // Tab groups are folders of pinned rows (GroupsAsFolders.swift), and
-        // rows in folders sleep like other tabs (FolderPinSleep.swift).
+        // pins sleep like other tabs (PinSleep.swift).
         "manifold.groupsAreFolders": true,
         "manifold.folderPinsSleep": true,
         // One page in every window (SharedPages.swift).
