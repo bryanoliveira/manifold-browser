@@ -194,6 +194,11 @@ struct ExtensionsPage: View {
                     extensions.setNewTabPage(on ? nil : item.id)
                 }
             }
+            if item.id == "aeblfdkhhhdcdjpifhhbdiojplfjncoa" {
+                Button("How to Connect the 1Password Desktop App…") {
+                    extensions.browser?.open(URL(string: "https://support.1password.com/additional-browsers/")!, foreground: true)
+                }
+            }
             if context?.optionsPageURL != nil {
                 Button("Options") { extensions.openOptions(item.id) }
             }

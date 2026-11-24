@@ -180,7 +180,7 @@ final class HostPipe: @unchecked Sendable {
     /// The most a host may send in one message, as in Chrome; a message to it is held to the same.
     static let frameCap = 1 << 20
 
-    private let process = Process()
+    private let process = HostProcess()  // Manifold: in the browser's process group (HostProcess.swift)
     private let input = Pipe()
     private let output = Pipe()
     private var buffer = Data()
