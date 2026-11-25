@@ -412,7 +412,7 @@ struct SideBar: View {
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .overlay(alignment: innerEdge) {
-            if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }
+            if !onFrame { PageShadow(edge: innerEdge) }  // Manifold: a shadow from the page, not a hairline
         }
         // A fixed width with icons only: nothing to pull. The strip keeps
         // its edge, to be pulled back out to titles.

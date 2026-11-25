@@ -143,6 +143,8 @@ it does and what is left that only the fork does.
   `CloseToNewTab.swift`, `Tests/close_to_new_tab.py`). Upstream's "Leave a new tab when the last tab closes" covers
   only the last tab.
 - **Air between the last tab and the buttons at the column's foot**, 8 points, so the rows don't run into them.
+- **A shadow from the page into the column**, with the page edge to edge (cards off), in place of upstream's light
+  hairline, which read as a white border on a column of glass or colour (`PageShadow.swift`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`). Upstream's "Start with a
   fresh window" also opens on an empty tab, but it lets go of last time's tabs.
@@ -310,6 +312,7 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
 - the air above the foot: `footHeight` in `Side.swift`;
+- for the shadow from the page: the hairline's line in `Side.swift`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
