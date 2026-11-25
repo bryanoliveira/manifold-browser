@@ -67,6 +67,9 @@ struct RemoteTab: Codable, Equatable {
     var title: String
     var pin: UUID?
     var shared: Bool?
+    /// For a shared pin, the profile whose spaces all show it, named as
+    /// RemoteSpace.profile names it.
+    var profile: String?
     var folder: UUID?
     /// When it was last looked at, seconds since 1970.
     var touched: Double?
@@ -104,9 +107,15 @@ struct RemoteRequest: Codable {
 @MainActor
 enum RemoteTabs {
     static let format = 1
-    /// The outcomes kept, newest last: enough for any iPhone to have seen its
-    /// own before they go.
+    /// The outcomes sent back, newest last: enough for any iPhone to have
+    /// seen its own before they go.
     private static let kept = 500
+    /// The requests handled, remembered longer than their outcomes are sent,
+    /// so a request whose outcome went is never carried out again.
+    private static let remembered = 10_000
+    private static var handled: [UUID] = {
+        (try? Data(contentsOf: Store.file("remote-tabs-handled.json"))).flatMap { try? JSONDecoder().decode([UUID].self, from: $0) } ?? []
+    }()
 
     private static var results: [RemoteResult] = {
         (try? Data(contentsOf: stateFile)).flatMap { try? JSONDecoder().decode([RemoteResult].self, from: $0) } ?? []
@@ -171,7 +180,7 @@ enum RemoteTabs {
                                    uniquingKeysWith: { a, _ in a })
             for pin in Pins.shared(profile) where sharedSeen.insert(pin.id).inserted {
                 file.tabs.append(RemoteTab(space: nil, url: pin.home, title: pin.name ?? pin.title, pin: pin.id,
-                                           shared: true, awake: awake[pin.id]))
+                                           shared: true, profile: Profiles.shared.profile(profile).name, awake: awake[pin.id]))
             }
             for pin in Pins.defs(space.id) {
                 file.tabs.append(RemoteTab(space: space.id, url: pin.home, title: pin.name ?? pin.title, pin: pin.id,
@@ -243,19 +252,22 @@ enum RemoteTabs {
 
     private static func answer(_ folder: URL, device: String) {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
-        let done = Set(results.map(\.id))
+        let done = Set(handled).union(results.map(\.id))
         var changed = false
         for name in names where name.hasSuffix(".json") {
             guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
                   let asked = try? JSONDecoder().decode(RemoteRequests.self, from: data), asked.format == format else { continue }
             for request in asked.requests where request.mac == device && !done.contains(request.id) {
                 results.append(RemoteResult(id: request.id, outcome: carry(request)))
+                handled.append(request.id)
                 changed = true
             }
         }
         guard changed else { return }
         if results.count > kept { results.removeFirst(results.count - kept) }
+        if handled.count > remembered { handled.removeFirst(handled.count - remembered) }
         if let data = try? JSONEncoder().encode(results) { try? data.write(to: stateFile, options: .atomic) }
+        if let data = try? JSONEncoder().encode(handled) { try? data.write(to: Store.file("remote-tabs-handled.json"), options: .atomic) }
     }
 
     private static func carry(_ request: RemoteRequest) -> String {
