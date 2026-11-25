@@ -229,13 +229,11 @@ struct SideBar: View {
                     DragStrip(menu: columnMenu)
                         .frame(width: 10 + lights)
                     // Back, forward and reload's, as tall as they are: above
-                    // and below them the band is still title bar. Manifold:
-                    // the mode's button by the lights in their place, and the
-                    // three doors at the far end (SidebarModes.swift).
-                    DragStrip(reserved: SideBar.foldDoor(fold) + 26, band: 30, menu: columnMenu)
-                        .frame(width: SideBar.foldDoor(fold) + 26)
+                    // and below them the band is still title bar.
+                    DragStrip(reserved: SideBar.foldDoor(fold) + Metrics.helm(prefs), band: 30, menu: columnMenu)
+                        .frame(width: SideBar.foldDoor(fold) + Metrics.helm(prefs))
                     // The doors, when they are up here, at its far end.
-                    DragStrip(trailing: (doorsTop ? upRoom + 10 : 0) + Metrics.helm(prefs) + 10, band: 30, menu: columnMenu)
+                    DragStrip(trailing: doorsTop ? upRoom + 10 : 0, menu: columnMenu)
                 }
                 .frame(height: Metrics.strip)
             }
@@ -249,9 +247,6 @@ struct SideBar: View {
                     // The lights stacked in their band (Lights, vertical),
                     // the three doors one above the other under them.
                     Color.clear.frame(height: lightsBand)
-                    SidebarModeDoor(prefs: browser.prefs)  // Manifold
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, 4)
                     if stripUp {
                         foot
                     } else if !strip {
@@ -266,12 +261,8 @@ struct SideBar: View {
                             FoldDoor(browser: browser, right: prefs.sidePosition == .right)
                                 .padding(.trailing, SideBar.foldDoor(true) - 26)
                         }
-                        // Manifold: as Arc and Zen, the column's mode by the
-                        // lights and back, forward, reload at the far end.
-                        SidebarModeDoor(prefs: browser.prefs)
-                        Spacer(minLength: 0)
                         Helm(browser: browser)
-                            .padding(.trailing, 10)
+                        Spacer(minLength: 0)
                     }
                     .frame(height: Metrics.strip)
                     // At the column's far end, fading out as the foot rises,
@@ -288,7 +279,6 @@ struct SideBar: View {
                                 .accessibilityHidden(!doorsTop)
                         }
                     }
-                    .padding(.bottom, Store.testing ? 0 : 6)  // Manifold: room above the pinned icons; none in a test run, whose drags count upstream's points
                     // The page's address, when it is to be in sight.
                     if prefs.addressLine {
                         AddressLine(browser: browser, height: prefs.sideRow)
@@ -1653,7 +1643,7 @@ struct SideBar: View {
     /// one above the other.
     private var footHeight: CGFloat {
         if !doorsFoot || stripUp { return 10 }
-        return icons ? stackedDoors : SideBar.footBox
+        return icons ? stackedDoors : SideBar.footBox + (Store.testing ? 0 : 8)  // Manifold: air between the last tab and the foot's buttons; upstream's points in a test run
     }
     /// Between what plays in another tab and the foot's doors.
     private static let playerGap: CGFloat = 4
@@ -2150,9 +2140,7 @@ private struct SideRow: View, Equatable {
     /// pin put down is, so the minus is seen to have done something.
     /// Read from the tab here, not when the column made the row: the column
     /// isn't drawn again when one of its tabs lets its page go.
-    /// Manifold: any tab holding no page, grouped or not, so a tab that costs
-    /// nothing is seen to (grey and faint, as Mark draws it).
-    private var putAway: Bool { tab.asleep && !live }
+    private var putAway: Bool { grouped && tab.asleep && !live }
     /// Any other tab asleep, with Settings › Tabs › Dim sleeping tabs on:
     /// faded until the pointer is on it.
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !live && !hovering && !putAway }

@@ -1367,7 +1367,7 @@ final class Preferences: ObservableObject {
         switcherLeavesOutPins = store.bool(forKey: "tabs.switcherLeavesOutPins")
         frontLinksBeside = store.bool(forKey: "tabs.frontBeside")
         swipeBackCloses = store.bool(forKey: "tabs.swipeBackCloses")
-        mirrorsTabs = store.bool(forKey: "tabs.mirror")
+        mirrorsTabs = store.bool(forKey: "tabs.mirror") && !SharedPages.on  // Manifold: one of the two ways at a time
         newTabPlace = store.string(forKey: "tabs.newPlace").flatMap(NewTabPlace.init(rawValue:)) ?? .next
         startsFresh = store.bool(forKey: Preferences.freshKey)
         confirmsQuit = store.bool(forKey: Preferences.confirmQuitKey)

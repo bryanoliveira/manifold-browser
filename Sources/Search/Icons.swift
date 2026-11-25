@@ -788,7 +788,7 @@ struct Mark: View {
             }
         }
         .opacity(dim ? 0.45 : 1)
-        // Manifold: a tab holding no page is grey as well as faint.
+        // Manifold: dimmed, grey as well as faint (Settings › Tabs › Dim sleeping tabs).
         .saturation(dim ? 0 : 1)
         .transition(.opacity)
         .animation(Motion.quick, value: icon == nil)
