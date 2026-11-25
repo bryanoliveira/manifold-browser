@@ -224,6 +224,7 @@ extension Extensions {
     /// gets its scripts once more — WebKit's, once per change.
     static func apply(_ access: SiteAccess, to context: WKWebExtensionContext, keeping clicks: [ClickGrant] = []) {
         let id = context.uniqueIdentifier
+        defer { ExtensionSpaces.accessChanged(context) }  // Manifold: what it sees (ExtensionSpaces.swift)
         // What it would hold, worked out on a context of its own that is
         // never loaded.
         let fresh = WKWebExtensionContext(for: context.webExtension)
@@ -297,6 +298,7 @@ extension Extensions {
         // `grant`).
         for pattern in patterns { Extensions.grant(pattern, in: context) }
         clickGrants[id, default: [:]][tab.id] = ClickGrant(host: host, patterns: patterns.map(\.string))
+        ExtensionSpaces.accessChanged(context)  // Manifold: what it sees (ExtensionSpaces.swift)
         buttonsChanged()
         return true
     }

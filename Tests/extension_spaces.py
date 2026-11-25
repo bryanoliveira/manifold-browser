@@ -27,6 +27,9 @@ counts the tab and group events it hears:
 - reloading a tab of the other space works;
 - closing a tab of the other space takes it out of that space;
 - an extension loaded later sees every space's tabs too;
+- one kept to some sites (Runs on: Some sites), without the "tabs"
+  permission, sees only the pages on its sites and the tab on screen; a page
+  that comes onto its sites opens for it, and one that leaves closes;
 - with every extension gone, the browser follows no tab again.
 
 `python3 Tests/extension_spaces.py --measure [N] [--extensions K] [--off]
@@ -86,11 +89,11 @@ if (chrome.tabGroups) {
 """
 
 
-def extension(name, folder):
+def extension(name, folder, permissions=("tabs", "tabGroups", "storage")):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "manifest.json").write_text(json.dumps({
         "manifest_version": 3, "name": name, "version": "1.0",
-        "permissions": ["tabs", "tabGroups", "storage"],
+        "permissions": list(permissions),
         "host_permissions": ["<all_urls>"],
         "background": {"service_worker": "background.js"},
     }))
@@ -238,7 +241,33 @@ def checks():
         t.ok("an extension loaded later sees every space's tabs", by_url(seen, "/d") is not None and by_url(seen, "/a") is not None,
              (answer, two, page))
 
-        for gone in (one, two):
+        # Kept to one site: localhost, the same server under another name.
+        other = sv.BASE.replace("127.0.0.1", "localhost")
+        kept = install(extension("Kept", work / "kept", permissions=("storage",)), "Kept")
+        t.ok("an extension without the tabs permission loads", kept is not None)
+        if kept:
+            got = sv.cmd({"do": "ext-sites", "id": kept, "mode": "some", "hosts": ["localhost"]})
+            t.ok("…kept to localhost", got.get("mode") == "some" and got.get("hosts") == ["localhost"], got)
+            sv.sp("open", url=f"{other}/e"); time.sleep(1)
+            mine = sv.cmd({"do": "ext-page", "id": kept, "path": "probe.html"})["id"]
+            time.sleep(1)
+            seen = run(mine, QUERY).get("ok") or []
+            urls = [x["url"] for x in seen]
+            t.ok("it sees the page on its site", by_url(seen, "/e") is not None, urls)
+            t.ok("…and the tab on screen, its own page", any(x["active"] for x in seen), seen)
+            t.ok("…and no page of another site", not any(by_url(seen, "/" + n) for n in "ad"), urls)
+            t.ok("its indexes are its own, 0 to n-1", sorted(x["index"] for x in seen) == list(range(len(seen))), seen)
+            a = next((x["id"] for x in sv.cmd({"do": "tabs"})["tabs"] if (x.get("url") or "").endswith("/a")), None)
+            if a:
+                sv.cmd({"do": "go", "id": a, "url": f"{other}/moved"}); time.sleep(1.5)
+                seen = run(mine, QUERY).get("ok") or []
+                t.ok("a page that comes onto its site opens for it", by_url(seen, "/moved") is not None, [x["url"] for x in seen])
+                sv.cmd({"do": "go", "id": a, "url": f"{sv.BASE}/back"}); time.sleep(1.5)
+                seen = run(mine, QUERY).get("ok") or []
+                t.ok("…and closes when it leaves", by_url(seen, "/back") is None and by_url(seen, "/moved") is None,
+                     [x["url"] for x in seen])
+
+        for gone in (one, two, kept):
             if gone: sv.cmd({"do": "ext-remove", "id": gone})
         time.sleep(1)
         space(action="go", index=2); time.sleep(0.5); space(action="go", index=1); time.sleep(0.5)

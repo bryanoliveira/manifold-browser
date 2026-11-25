@@ -343,13 +343,14 @@ final class Extensions: NSObject, ObservableObject {
     /// before has no page an extension could reach.
     func seen(_ tab: Tab) -> Bool { !tab.shy || tab.carriesExtensions }  // Manifold: not private
     func seen(_ tab: Tab, for context: WKWebExtensionContext) -> Bool {
-        seen(tab) && (!tab.shy || context.hasAccessToPrivateData)
+        seen(tab) && (!tab.shy || context.hasAccessToPrivateData) && ExtensionSpaces.told(tab, context)  // Manifold: its own sites
     }
 
     /// A window's tabs as this extension sees them. WebKit's indices and the
     /// shim's places both count in this list.
     func visibleTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
         // Manifold: every space's rows (ExtensionSpaces.swift).
+        if ExtensionSpaces.on, ExtensionSpaces.keptToItsSites(context) { return ExtensionSpaces.tabs(of: browser, for: context) }
         if ExtensionSpaces.on { return ExtensionSpaces.listing(of: browser).tabs(privateToo: context.hasAccessToPrivateData) }
         return browser.tabs.filter { seen($0, for: context) }
     }
@@ -627,6 +628,7 @@ final class Extensions: NSObject, ObservableObject {
             tab.$address.dropFirst().removeDuplicates().sink { [weak self] url in
                 changed(.URL)
                 self?.leftSite(id, to: url)
+                if !ExtensionSpaces.views.isEmpty { ExtensionSpaces.heard?() }  // Manifold: onto or off an extension's sites
             },
             tab.$loading.dropFirst().removeDuplicates().sink { _ in changed(.loading) },
             tab.$pin.dropFirst().map { $0 != nil }.removeDuplicates().sink { _ in changed(.pinned) },
@@ -2370,6 +2372,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func indexInWindow(for context: WKWebExtensionContext) -> Int {
         guard !aside, let tab, let browser else { return NSNotFound }
         if ExtensionSpaces.on {  // Manifold: looked up, not walked
+            if ExtensionSpaces.keptToItsSites(context) { return ExtensionSpaces.index(of: tab.id, in: browser, for: context) ?? NSNotFound }
             return ExtensionSpaces.listing(of: browser).index(of: tab.id, privateToo: context.hasAccessToPrivateData) ?? NSNotFound
         }
         return owner.visibleTabs(of: browser, for: context).firstIndex { $0.id == tab.id } ?? NSNotFound

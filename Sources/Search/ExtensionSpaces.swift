@@ -336,6 +336,7 @@ extension Extensions {
         guard ExtensionSpaces.on else { return }
         if ExtensionSpaces.heard == nil {
             ExtensionSpaces.sees = { [unowned self] in seen($0) }
+            ExtensionSpaces.followed = { [unowned self] in followedWindows }
             ExtensionSpaces.heard = { [weak self] in self?.queueSpaces() }
         }
         ExtensionSpaces.changed()
@@ -409,6 +410,9 @@ extension Extensions {
         ExtensionSpaces.queued = false
         guard !contexts.isEmpty else { return restSpaces() }
         if ExtensionSpaces.resting { return primeSpaces() }
+        refreshKeptToSites(closing: closing)
+        // The others: every extension not kept to its sites.
+        let everywhere = contexts.values.filter { !ExtensionSpaces.keptToItsSites($0) }
         let now = followedWindows
         let same = now.count == orders.count && now.allSatisfy { browser, listing in
             guard let old = orders[ObjectIdentifier(browser)], old.count == listing.tabs.count else { return false }
@@ -442,7 +446,7 @@ extension Extensions {
         // Gone from every window: closed.
         let gone = was.keys.filter { isNow[$0] == nil }
         if !gone.isEmpty {
-            let open = contexts.values.map { ($0, $0.openTabs) }
+            let open = everywhere.map { ($0, $0.openTabs) }
             for id in gone {
                 if let adapter = adapters[id] {
                     for (context, tabs) in open where tabs.contains(adapter) {
@@ -459,7 +463,7 @@ extension Extensions {
             let key = ObjectIdentifier(browser)
             for tab in listing.tabs where was[tab.id] != key {
                 if let from = was[tab.id], let other = windows[from] {
-                    for context in contexts.values where seen(tab, for: context) {
+                    for context in everywhere where seen(tab, for: context) {
                         if let index = oldPlace(of: tab.id, in: from, privateToo: context.hasAccessToPrivateData) {
                             context.didMoveTab(adapter(for: tab), from: index, in: other)
                         }
@@ -469,12 +473,12 @@ extension Extensions {
                 // Kept from a peek or a small window, as upstream's follow
                 // has it: the windowless one goes without a word.
                 if aside.remove(tab.id) != nil, let windowless = adapters.removeValue(forKey: tab.id) {
-                    for context in contexts.values where context.openTabs.contains(windowless) {
+                    for context in everywhere where context.openTabs.contains(windowless) {
                         context.didCloseTab(windowless, windowIsClosing: false)
                     }
                     watching[tab.id] = nil
                 }
-                for context in contexts.values where seen(tab, for: context) {
+                for context in everywhere where seen(tab, for: context) {
                     context.didOpenTab(adapter(for: tab))
                 }
                 watch(tab)
@@ -485,8 +489,8 @@ extension Extensions {
         // own count: with or without the private tabs.
         let anyShy = !shyBefore.isEmpty || now.contains { $0.listing.open.count != $0.listing.tabs.count }
         let kinds: [(privateToo: Bool, contexts: [WKWebExtensionContext])] = anyShy
-            ? [true, false].map { kind in (kind, contexts.values.filter { $0.hasAccessToPrivateData == kind }) }
-            : [(true, Array(contexts.values))]
+            ? [true, false].map { kind in (kind, everywhere.filter { $0.hasAccessToPrivateData == kind }) }
+            : [(true, everywhere)]
         for (browser, listing) in now {
             let key = ObjectIdentifier(browser)
             guard orders[key] != nil else { continue }
@@ -514,7 +518,7 @@ extension Extensions {
     /// was the space left's. Nothing with no extension loaded.
     func activatedInSpaces(from old: Tab.ID?, to new: Tab.ID?) {
         guard !contexts.isEmpty, let new else { return }
-        if ExtensionSpaces.queued { refreshSpaces() }
+        if ExtensionSpaces.queued { refreshSpaces() } else if !ExtensionSpaces.views.isEmpty { refreshKeptToSites() }
         guard let tab = ExtensionSpaces.tab(new), seen(tab), ExtensionSpaces.listed(tab) else { return }
         let previous = old.flatMap(ExtensionSpaces.tab).flatMap { ExtensionSpaces.listed($0) ? $0 : nil }
         for context in contexts.values where seen(tab, for: context) {
@@ -537,5 +541,147 @@ extension Extensions {
         ["on": ExtensionSpaces.on, "resting": ExtensionSpaces.resting,
          "followed": watching.keys.filter { !aside.contains($0) }.count,
          "recorded": orders.values.reduce(0) { $0 + $1.count }]
+    }
+}
+
+// MARK: - each extension, its own sites
+
+// An extension that runs only on some sites sees only the pages it may run
+// on, and the tab on screen in each window, which any extension may act on
+// when you click it. Every space's open pages are many more than it needs,
+// and each one costs it something at every tabs.query. One that runs on
+// every site, or holds the "tabs" permission (it lists your tabs, as a tab
+// manager does), sees what every extension sees, as above.
+//
+// Whether a page is one it may run on is worked out once for each tab and
+// address: when the tab first shows to extensions, and again when its
+// address changes. A space switch costs nothing more, as the pages listed
+// don't change with it. Each such extension keeps the lists it was last
+// told, window by window, and is told the difference: a page that came
+// onto its sites opens for it, one that left them closes.
+
+@available(macOS 15.4, *)
+extension ExtensionSpaces {
+    /// What one extension kept to some sites was last told, window by window.
+    final class View {
+        var lists: [ObjectIdentifier: [Tab.ID]] = [:]
+        var known: Set<Tab.ID> = []
+        /// For each tab, at the address it was worked out at.
+        var mayRun: [Tab.ID: (address: URL?, yes: Bool)] = [:]
+    }
+
+    /// By context.
+    static var views: [ObjectIdentifier: View] = [:]
+    private static var kept: [ObjectIdentifier: Bool] = [:]
+    /// The windows the record follows (Extensions.followedWindows).
+    static var followed: () -> [(browser: Browser, listing: Listing)] = { windows }
+    private static let anySite = URL(string: "https://manifold-site-check.invalid/")!
+
+    /// Whether the extension sees only its own sites' pages.
+    static func keptToItsSites(_ context: WKWebExtensionContext) -> Bool {
+        let key = ObjectIdentifier(context)
+        if let known = kept[key] { return known }
+        let tabs = context.permissionStatus(for: .tabs)
+        let all = tabs == .grantedExplicitly || tabs == .grantedImplicitly || context.hasAccess(to: anySite)
+        kept[key] = !all
+        return !all
+    }
+
+    /// Its access changed (ExtensionSiteAccess): worked out again, from the
+    /// next look at the rows.
+    static func accessChanged(_ context: WKWebExtensionContext) {
+        let key = ObjectIdentifier(context)
+        kept[key] = nil
+        views[key]?.mayRun = [:]
+        heard?()
+    }
+
+    /// Whether it is told of the tab: one it was told of, or, before it
+    /// was told anything, one it would be.
+    static func told(_ tab: Tab, _ context: WKWebExtensionContext) -> Bool {
+        guard on, keptToItsSites(context) else { return true }
+        guard let view = views[ObjectIdentifier(context)] else { return admits(tab, context, nil) }
+        return view.known.contains(tab.id)
+    }
+
+    static func admits(_ tab: Tab, _ context: WKWebExtensionContext, _ view: View?) -> Bool {
+        if let window = home(of: tab), window.activeID == tab.id, shown(tab, in: window) { return true }
+        if let kept = view?.mayRun[tab.id], kept.address == tab.address { return kept.yes }
+        let yes = tab.address.map(context.hasAccess(to:)) ?? false
+        view?.mayRun[tab.id] = (tab.address, yes)
+        return yes
+    }
+
+    /// Its tabs in a window, as it was last told them: made the first time
+    /// it asks, which is when WebKit loads it and reads every window.
+    static func tabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
+        let view = view(for: context)
+        return (view.lists[ObjectIdentifier(browser)] ?? []).compactMap(tab)
+    }
+
+    static func index(of id: Tab.ID, in browser: Browser, for context: WKWebExtensionContext) -> Int? {
+        view(for: context).lists[ObjectIdentifier(browser)]?.firstIndex(of: id)
+    }
+
+    private static func view(for context: WKWebExtensionContext) -> View {
+        let key = ObjectIdentifier(context)
+        if let view = views[key] { return view }
+        let view = View()
+        view.lists = lists(for: context, view: view)
+        view.known = Set(view.lists.values.joined())
+        views[key] = view
+        return view
+    }
+
+    static func lists(for context: WKWebExtensionContext, view: View) -> [ObjectIdentifier: [Tab.ID]] {
+        var out: [ObjectIdentifier: [Tab.ID]] = [:]
+        for (browser, listing) in followed() {
+            out[ObjectIdentifier(browser)] = listing.tabs(privateToo: context.hasAccessToPrivateData)
+                .filter { admits($0, context, view) }.map(\.id)
+        }
+        return out
+    }
+}
+
+@available(macOS 15.4, *)
+extension Extensions {
+    /// The extensions kept to their sites: each told what changed in its own
+    /// lists. Before the others, which skip them (see refreshSpaces).
+    func refreshKeptToSites(closing: ObjectIdentifier? = nil) {
+        let live = Set(contexts.values.map(ObjectIdentifier.init))
+        ExtensionSpaces.views = ExtensionSpaces.views.filter { live.contains($0.key) }
+        for context in contexts.values where ExtensionSpaces.keptToItsSites(context) {
+            guard let view = ExtensionSpaces.views[ObjectIdentifier(context)] else { continue }
+            let before = view.lists
+            let after = ExtensionSpaces.lists(for: context, view: view)
+            if before == after { continue }
+            view.lists = after
+            view.known = Set(after.values.joined())
+            var was: [Tab.ID: ObjectIdentifier] = [:]
+            for (key, ids) in before { for id in ids { was[id] = key } }
+            var isNow: [Tab.ID: ObjectIdentifier] = [:]
+            for (key, ids) in after { for id in ids { isNow[id] = key } }
+            for (id, key) in was where isNow[id] == nil {
+                if let adapter = adapters[id] { context.didCloseTab(adapter, windowIsClosing: key == closing) }
+            }
+            for (key, ids) in after {
+                for id in ids where was[id] != key {
+                    guard let tab = ExtensionSpaces.tab(id) else { continue }
+                    if watching[id] == nil { watch(tab) }
+                    if let from = was[id], let other = windows[from], let index = before[from]?.firstIndex(of: id) {
+                        context.didMoveTab(adapter(for: tab), from: index, in: other)
+                    } else {
+                        context.didOpenTab(adapter(for: tab))
+                    }
+                }
+                guard let old = before[key], let browser = ExtensionSpaces.windows.first(where: { ObjectIdentifier($0.browser) == key })?.browser else { continue }
+                let stayed = old.filter { isNow[$0] == key }
+                let current = ids.filter(Set(stayed).contains)
+                for (id, nowID) in zip(stayed, current) where id != nowID {
+                    guard let from = old.firstIndex(of: id), ids.firstIndex(of: id) != from, let adapter = adapters[id] else { continue }
+                    context.didMoveTab(adapter, from: from, in: window(of: browser))
+                }
+            }
+        }
     }
 }
