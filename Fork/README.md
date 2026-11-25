@@ -4,6 +4,30 @@ Manifold is [Search](https://github.com/driceroland/Search), a WebKit browser fo
 Everything outside this folder is upstream's code. This page covers what the fork changes, how to release it,
 and how to bring in upstream's updates.
 
+## Philosophy
+
+Manifold exists for one person's daily browsing, on many tabs and many spaces, as Arc and Zen made it. Search is a
+good browser that grows fast, and every feature it adds costs a little: memory, time on the main thread, and code
+to keep merged. So the fork follows a few rules, in this order.
+
+1. **Fast and efficient first.** A change that makes the browser feel slower, or holds more pages in memory, is
+   wrong whatever it adds. Work grows with what is on screen and what changed, never with every tab you own:
+   a space of 1,700 tabs must cost what a space of 20 does. Measure before and after (`Tests/many_tabs.py`,
+   `Tests/extension_spaces.py --measure`), on a copy of a real profile when it matters.
+2. **Change as little of upstream's code as possible.** The fork lives in its own files, with one-line hooks into
+   upstream's, each marked `// Manifold`. A hook is only added to simplify or to make something faster. A fork
+   feature that upstream comes to do as well is dropped for upstream's version, keeping on top only what
+   upstream's lacks; the audit of 24 Nov 2026 below says which is which.
+3. **Turn off before deleting.** A feature of upstream's that isn't wanted is switched off by a default rather than
+   taken out: deleted code conflicts at every merge. "Candidates to drop" lists what would go if Search grows
+   heavier than it is worth.
+4. **Defaults are the owner's.** Manifold starts with the settings its owner uses (`ManifoldDefaults.swift`), taken
+   from the owner's Mac at every commit. A test run keeps upstream's, so upstream's tests stay meaningful.
+5. **Nothing of ours in between.** No server and no account. Sync goes through a folder you choose (iCloud Drive),
+   and Manifold never installs upstream's builds.
+6. **One place for each fact.** Behaviour is described once, in the file that does it; this page says what the
+   fork adds and why, and points there.
+
 ## What the fork adds
 
 Checked against upstream's code at 1.0.20 (24 Nov 2026). Where upstream has something close, the entry says what
@@ -79,7 +103,13 @@ it does and what is left that only the fork does.
   A tab that sleeps is closed for extensions and opened again when it wakes, with its id. An extension asking for
   every tab doesn't see the sleeping ones, which Chrome lists as discarded. A tab of another space that an
   extension makes active brings its space on screen. One it closes leaves its space, and a pin there is put down.
-  Moving, pinning and grouping it are refused, since only the row on screen does those. While no extension is
+  Moving, pinning and grouping it are refused, since only the row on screen does those.
+
+  An extension kept to some sites (Settings › Extensions › Runs on: Some sites or On click), and without the
+  "tabs" permission that tab managers hold, sees only the open pages on its sites and the tab on screen in each
+  window. Whether a page is on its sites is worked out once per tab and address, when the tab first shows and when
+  its address changes, so a space switch costs nothing more. A page that comes onto its sites opens for it, and
+  one that leaves closes. While no extension is
   loaded nothing follows the tabs at all. Setting `manifold.extensionSpaces`, on by default, read at launch
   (`ExtensionSpaces.swift`).
 - **Tab groups made folders of pinned rows**, as Zen keeps its folders: a group's menu has Pin Group as Folder and
@@ -112,21 +142,18 @@ it does and what is left that only the fork does.
   beside it (Settings › Tabs › Closing a tab with nothing to go back to opens a new tab, on by default;
   `CloseToNewTab.swift`, `Tests/close_to_new_tab.py`). Upstream's "Leave a new tab when the last tab closes" covers
   only the last tab.
-- **A little more room under the column's top row.**
+- **Air between the last tab and the buttons at the column's foot**, 8 points, so the rows don't run into them.
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`). Upstream's "Start with a
   fresh window" also opens on an empty tab, but it lets go of last time's tabs.
-- **Tabs holding no page are grey and faint**, always, so what costs nothing is seen to. Upstream's "Dim sleeping
-  tabs" (off by default) fades only the title, and only until the pointer is on it.
+- **A dimmed tab's icon is grey too.** Upstream's "Dim sleeping tabs" (on by default here) fades a sleeping tab's
+  title and icon until the pointer is on it. Here the icon also loses its colour while it is dimmed.
 - **The row that makes new tabs at the top** of the tabs, under the pins. Upstream has New tab position: Top; here it
   is the default, and the New tab row moves up with it.
 - **Pinning makes a row**: Pin Tab pins a row, Pin Tab as Square a square (the squares are each profile's). Upstream
   has both commands, the other way round.
 - **Folders anywhere among the pinned rows**, between single pins as in Zen and Arc: a folder's heading is
   carried like a row, and a folder keeps its place when the pin it follows goes (`PinOrder.swift`).
-- **The column's mode by the traffic lights**: a button that goes from titles to icons only to hidden until the
-  edge; back, forward and reload at the column's far end, as in Arc and Zen. Upstream's sidebar button (off by
-  default) only hides and shows the column, and keeps back, forward and reload by the lights.
 - **Full screen stays full screen across profiles.** With profiles in one window, choosing a space of another
   profile brings that profile's window over this one. In full screen upstream took this window out of full screen
   and put the other into it, so the screen went to the desktop and back. Here the full-screen window stays and
@@ -138,14 +165,13 @@ it does and what is left that only the fork does.
   menu has Profile, as in Arc: choosing another profile moves the space there with its tabs, pins and folders. A
   profile's first space stays in it (`SpaceStrip.swift`, `Tests/space_strip.py`).
 
-- **Manifold's own defaults.** Where this fork's owner sets things differently from upstream, those are the
-  defaults: Spaces on, with every profile's spaces in one window; pinned rows under the icons, and pins drawn as
-  their sites' icons; downloads in a popover; links from other apps in a small window; the title on the tab you're
-  on rather than its address; new tabs at the top of the tabs, with the row that makes them; one button per space; a
-  new tab left when the last one closes; reading time shown;
-  reading mode following light and dark; what plays in another tab at the column's foot; lighter motion; passwords
-  left to the keychain; the column 273.5 points wide. `ManifoldDefaults.swift` lists them. They are registered
-  with macOS, never written, so a setting changed in Settings keeps its choice, and a test run keeps upstream's.
+- **Manifold's own defaults are its owner's settings.** Before every commit, `Fork/owner-defaults.py` reads the
+  settings of the Manifold on the owner's Mac and writes the ones that are preferences into
+  `ManifoldOwnerDefaults.swift`; the hook is `Fork/hooks/pre-commit`, turned on once with
+  `git config core.hooksPath Fork/hooks`. The repository is public, so any setting holding an address, a path or
+  an email stays out, and so do the switches listed in the script's `DENY`. `ManifoldDefaults.swift` adds the
+  fork's own switches. All of them are registered with macOS, never written, so a setting changed in Settings
+  keeps its choice, and a test run keeps upstream's.
 - **Manifold's name, icon and identity.** The app is `Manifold.app`, with the bundle id `io.szero.manifold`, its
   data in `~/Library/Application Support/Manifold`, and Manifold's name everywhere the app names itself: menus,
   Settings, messages, the AppleScript dictionary. The icon is a lowercase m drawn as one ribbon, `Fork/mark.svg`.
@@ -177,12 +203,40 @@ The fork once had its own version of these. Upstream now has them, so the fork u
 - Keep This Site Awake, in place of the fork's Keep This Pin Awake;
 - the buttons for spaces, in place of the fork's own row of them (the fork keeps the parts above);
 - a folder carried by its heading;
+- the sidebar button by the window's buttons, in place of the fork's own, which went from titles to icons only to
+  hidden;
+- "Dim sleeping tabs", in place of the fork's grey tabs (the fork keeps the grey icon);
 - each unit-test run in a world of its own that goes when it ends. `TestWorldSweep.swift` still clears what runs
   that crashed left behind.
 
 ## Roadmap
 
 Everything planned so far is built.
+
+## Candidates to drop
+
+Parts of upstream this fork's owner doesn't use. Nothing is removed yet: deleted code conflicts at every merge, so
+each stays switched off until Search grows heavy enough that carrying it costs more than the merges do. Sizes
+are lines of Swift at 1.0.20, beside the browser's 126,600.
+
+| What | Where | Size | Off today by |
+|---|---|---|---|
+| Developer Tools Full, Chrome's developer tools as an optional package (Web Inspector stays) | `Sources/DevToolsFull`, `DevToolsShared`, `DevToolsLite`, `DevToolsPackages.swift` | 73,700 | not installed |
+| The column of icons only, and tabs across the top | `TabBar.swift` and branches in 23 files | 2,600+ | not chosen |
+| Passwords and Apple Passwords (1Password does this) | `ApplePasswords*.swift`, `Passkey*.swift`, `Passwords*.swift`, the forms script in `Tab.swift` | 3,200 | `passwords.save`, `passwords.fill` off |
+| The bridge for coding agents | `Agent*.swift`, `search-mcp` | 2,400 | off; turns off at each launch here |
+| Sync with iCloud (needs upstream's team) and Sync through a folder's iCloud half | `ICloud*.swift` | 1,400 | can't run in Manifold |
+| The AI assistant (Summarize Page, Ask About This Page) | `AI*.swift` | 2,200 | held back by upstream since 1.0.5 |
+| Welcome, What's New and the iPhone beta prompts | `Welcome.swift`, `WhatsNew.swift`, `IPhone*.swift` | 1,800 | shown once |
+| Translate | `Translate.swift` | 1,150 | used on demand |
+| Reader | `Reader.swift` | 620 | used on demand |
+| Themes for the blank tab (the floating address field is used instead) | `HomeTheme.swift`, `Theme*.swift` | 770 | none chosen |
+| Small windows for links from other apps | `Little*.swift` | 670 | `links.little` off |
+| A peek for links from pinned tabs | `Peek*.swift` | 470 | `pins.linksNewTab` on |
+| Live folders (a pin folder filled from a site's feed, as Arc's) | `LiveFolders.swift` | 390 | none made |
+| Recall and Archive (history and kept pages in one panel; the tabs Search closed by itself) | `Recall.swift`, `Archive.swift` | 950 | used on demand |
+| Glass and the Liquid Glass tab | `Glass*.swift`, `Liquid*.swift` | 430 | chosen today |
+| Upstream's "Same tabs in every window", which One page in every window replaces | `Twins.swift` | 485 | kept off |
 
 ## Keeping up with upstream
 
@@ -194,8 +248,9 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for the name and mark inside the app (`Brand.swift`): two lines in `Design.swift` for the mark, and about ten
   strings in `App.swift`, `WindowTitle.swift`, `Settings.swift` and `Welcome.swift`; one line in `Links.swift` for
   feedback, and two in `SettingsIndex.swift` that hide the install switch;
-- for Manifold's defaults (`ManifoldDefaults.swift`): one line in `Store.swift` that registers them, and one in
-  `Prefs.swift` for the pins' glyph, which can't be registered (a value there tells upstream the app ran before);
+- for Manifold's defaults (`ManifoldDefaults.swift`, `ManifoldOwnerDefaults.swift`): one line in `Store.swift`
+  that registers them, and one in `Prefs.swift` for the pins' glyph, which can't be registered (a value there tells
+  upstream the app ran before);
 - `build.sh`: five lines that sign with the Apple Development certificate when there is no Developer ID;
 - for pins at the top (`SharedPins.swift`): three lines in `reconcilePins` in `Browser.swift` (a shared pin's tab
   taken from another space, and left open while another space holds it), the same check in the two lines of
@@ -233,8 +288,7 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   ends, and each run clears the worlds of earlier runs whose process is gone. `wipe` in `Tests/split_view.py` and
   the wipe in `Tests/bench_mcp.py` also remove the world's window place, which AppKit keeps in the real app's
   settings (`NSWindow Frame search (<world>)`), and its emptied settings file;
-- for tabs holding no page: grey in `Icons.swift` (Mark), the row's dimming in `Side.swift`, and `Tab.pending`
-  published so rows redraw;
+- for a dimmed icon in grey: one line in `Mark` in `Icons.swift`;
 - for new tabs at the top: the row that makes them placed by the setting in `Side.swift`, under the line that keeps
   the pins and groups apart;
 - for a new tab at launch: one condition in `restoreSession` in `Browser.swift`, and its switch in
@@ -255,7 +309,7 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
-- 6 points under the top row in `Side.swift`;
+- the air above the foot: `footHeight` in `Side.swift`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
@@ -263,7 +317,6 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in
   `PinFolders.swift`, `pinRowLines` in `BrowserPinFolders.swift`, one line in `movePins` in `MovePicked.swift`, the
   one line each in `SyncMerge.swift` and `ICloudSync.swift` that keep a folder's place when a sync rebuilds it;
-- for the column's mode (`SidebarModes.swift`): the top of the column in `Side.swift`;
 - for the Scholar reader and framed workers (`ScholarReader.swift`, `FramedWorkerKeepalive.swift`): in
   `ExtensionShims.swift`, one line in `prepare`, the keepalive added to the shim in `shim(for:)`, and `preparation`
   set to a value of the fork's own ("8+manifold.1"), so it never equals one upstream uses;
@@ -272,7 +325,10 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   item; one line in `Bench.swift` that hands the fork's own test actions to `ForkBench.swift`;
 - for the switches' keychain mark: one line in `SwitchMark.given` in `PageHands.swift`;
 - for one page in every window beside upstream's "Same tabs in every window": that setting is greyed out in
-  `SettingsIndex.swift` while ours is on, so only one of the two rewrites the rows;
+  `SettingsIndex.swift` while ours is on, and read as off in `Prefs.swift`, so only one of the two rewrites the rows;
+- for extensions kept to their sites (`ExtensionSpaces.swift`): in `Extensions.swift`, `seen(_:for:)`,
+  `visibleTabs`, `indexInWindow` and the address watch in `watch`; one line each in `apply` and `grantClick` in
+  `ExtensionSiteAccess.swift`;
 - for the column's lists worked out once a change: `looseRow` in `Spaces.swift` goes through `ColumnMemo`.
 
 The rename from Search to Manifold is the exception: it touches about 400 lines of upstream's files, and it is
@@ -302,11 +358,8 @@ the `check` output is where that shows, and a pattern in `KEEP` is the fix.
 ## Installing and updating your own copy
 
 `./build.sh` makes `build/Manifold.app`; the browser you use is a copy of it in `/Applications`. To install or
-update it, quit Manifold, then:
-
-```
-ditto build/Manifold.app /Applications/Manifold.app
-```
+update it, run `Fork/install.sh`. It swaps the new build in without quitting a running Manifold, which opens as
+the new build next time.
 
 Your tabs, settings and sign-ins live outside the app, so they stay. The tests launch `build/Manifold.app`, each in
 a hidden test world of its own, and never touch your browser or its data. Choose Manifold once in System Settings ›
