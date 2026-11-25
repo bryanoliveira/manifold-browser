@@ -9,8 +9,13 @@ final class ManifoldDefaultsTests: XCTestCase {
         XCTAssertNotNil((values["downloads.open"] as? String).flatMap(DownloadsOpening.init(rawValue:)))
         XCTAssertNotNil(values["sidebar.width"] as? Double)
         XCTAssertNotNil((values["tabs.newPlace"] as? String).flatMap(NewTabPlace.init(rawValue:)))
-        for key in values.keys where !["downloads.open", "sidebar.width", "tabs.newPlace"].contains(key) {
-            XCTAssertNotNil(values[key] as? Bool, key)
+        // The rest, the owner's included (ManifoldOwnerDefaults): a yes or
+        // no, a number, or a short word that holds nothing personal.
+        for (key, value) in values {
+            if value is Bool || value is Double || value is Int { continue }
+            let text = value as? String
+            XCTAssertNotNil(text, key)
+            XCTAssertFalse(text.map { $0.contains("://") || $0.contains("@") || $0.hasPrefix("/") } ?? true, key)
         }
     }
 

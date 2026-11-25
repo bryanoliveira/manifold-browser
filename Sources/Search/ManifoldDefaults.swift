@@ -1,11 +1,13 @@
 import Foundation
 
-// Manifold's own defaults: the settings this fork's owner uses, where they
-// differ from upstream's. A setting never changed reads them; one changed in
-// Settings is kept as chosen, and Settings › … shows it like any other. They
-// are registered with macOS (UserDefaults.register), never written, so they
-// don't stop a later change of upstream's own defaults reaching the settings
-// not listed here.
+// Manifold's own defaults, in two parts. Its owner's settings, as they are
+// on the owner's Mac (ManifoldOwnerDefaults.swift, written by
+// Fork/owner-defaults.py at every commit); and below, the fork's own
+// switches and what the owner never set, which the owner's settings win
+// over. A setting never changed reads them; one changed in Settings is kept
+// as chosen. They are registered with macOS (UserDefaults.register), never
+// written, so they don't stop a later change of upstream's own defaults
+// reaching the settings not listed.
 //
 // Not in a test run: upstream's tests check upstream's defaults, and the
 // fork's tests set what they need.
@@ -16,37 +18,11 @@ import Foundation
 
 enum ManifoldDefaults {
     static let values: [String: Any] = [
-        // Downloads open in a popover under the button, not in a tab.
-        "downloads.open": "popover",
-        // Links from other apps in a small window, which finds a tab already
-        // open on that page.
-        "links.little": true,
-        "links.little.tabs": true,
-        // Passwords: the keychain's own, not saved by the browser.
-        "passwords.save": false,
-        // Pins: rows under the squares, and folders among the rows, as Zen
-        // and Arc keep them.
-        "pins.list": true,
+        // Folders among the pinned rows, as Zen and Arc keep them.
         "pins.folders": true,
-        // Every profile's spaces in one window.
-        "profiles.oneWindow": true,
-        // Reading mode follows light and dark, and reads twin pages as one.
-        "reader.follows": true,
-        "reader.twins": true,
-        // The column: what plays in another tab, at its foot; this width.
-        "sidebar.player": true,
-        "sidebar.width": 273.5,
-        "spaces": true,
-        // Tabs: new ones at the top of the tabs, under the pins, the row
-        // that makes them there too; the title on the tab you're on; a new
-        // tab left when the last one closes; reading time shown.
+        // New tabs at the top of the tabs, under the pins, the row that
+        // makes them there too.
         "tabs.newPlace": "top",
-        "tabs.address": false,
-        "tabs.newAfterLast": true,
-        "tabs.reading": true,
-        // One button per space at the column's foot, every profile's
-        // (SpaceStrip.swift).
-        "spaces.buttons": true,
         // Lighter motion.
         "motion.light": true,
         // Each window opens on a new tab at launch (ManifoldLaunch.swift).
@@ -64,7 +40,7 @@ enum ManifoldDefaults {
         "manifold.sharedPages": true,
         // Extensions see every space's tabs (ExtensionSpaces.swift).
         "manifold.extensionSpaces": true,
-    ]
+    ].merging(ManifoldOwnerDefaults.values) { _, owner in owner }
 
     /// Pins drawn as their sites' icons, not letters (Preferences.glyph).
     static var glyph: Glyph? { Store.testing ? nil : .icons }

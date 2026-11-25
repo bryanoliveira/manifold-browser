@@ -1,0 +1,6 @@
+#!/bin/sh
+# Manifold: the owner's settings become Manifold's defaults at every commit
+# (Fork/owner-defaults.py). On once with `git config core.hooksPath Fork/hooks`.
+root="$(git rev-parse --show-toplevel)"
+python3 "$root/Fork/owner-defaults.py" >/dev/null || exit 1
+git add "$root/Sources/Search/ManifoldOwnerDefaults.swift"
