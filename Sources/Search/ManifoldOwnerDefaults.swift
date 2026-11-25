@@ -20,6 +20,7 @@ enum ManifoldOwnerDefaults {
         "float.minimize": true,
         "fold.loadingLine": true,
         "foot.bookmarks.hidden": true,
+        "foot.extensions.hidden": false,
         "foot.profile.hidden": true,
         "fullscreen.escapeTwice": true,
         "handoff": true,

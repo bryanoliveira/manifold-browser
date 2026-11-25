@@ -185,6 +185,13 @@ it does and what is left that only the fork does.
   Without Search's provisioning profile, upstream's check that "Let a script drive" and "Let coding agents use"
   were turned on in Settings found no keychain mark and took that as yes, so any program could turn them on with a
   defaults write. Here no mark means no: each holds for the session it is turned on in (`PageHands.swift`).
+- **Your Mac's open tabs, triaged from the iPhone.** Manifold for iPhone syncs through the same folder as the Macs,
+  whose format leaves open tabs out. So each Mac also writes the folder a list of its open tabs and pins, every
+  space of every profile, and carries out what the iPhone asks: close a tab, unpin a pin. A request is carried
+  out on the next pass, a moment after it arrives, only if the tab still shows that address and isn't busy
+  (playing sound, on a call, downloading). Its outcome goes back to the iPhone. With 3,000 tabs, putting the list
+  together costs under a millisecond a pass, and it is written only when it changed, at most every 25 seconds
+  (`RemoteTabs.swift`, `Tests/remote_tabs.py`; the iPhone's side is in manifold-browser-iOS).
 - **Google Scholar PDF Reader: two repairs.** WebKit ignores the manifest's sandbox for the reader's loader frame and
   pauses drawing in it, so the package is mended as it is prepared (`ScholarReader.swift`). WebKit also stops an
   idle extension worker after half a minute, and a worker started again while one of its extension's pages is
@@ -327,6 +334,7 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   `SpaceStrip.listed` and counts `SpaceStrip.count`, `SpaceButton` takes a right-click, and the space menu's Profile
   item; one line in `Bench.swift` that hands the fork's own test actions to `ForkBench.swift`;
 - for the switches' keychain mark: one line in `SwitchMark.given` in `PageHands.swift`;
+- for open tabs for the iPhone (`RemoteTabs.swift`): one line in `Sync.pass` and one in `Sync.turnOff`;
 - for one page in every window beside upstream's "Same tabs in every window": that setting is greyed out in
   `SettingsIndex.swift` while ours is on, and read as off in `Prefs.swift`, so only one of the two rewrites the rows;
 - for extensions kept to their sites (`ExtensionSpaces.swift`): in `Extensions.swift`, `seen(_:for:)`,

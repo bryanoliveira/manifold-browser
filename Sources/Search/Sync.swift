@@ -192,6 +192,7 @@ final class Sync: ObservableObject {
     /// forgotten, so turning it on again starts as a Mac joining. What is in
     /// the browser stays as it is.
     func turnOff() {
+        if let root { RemoteTabs.remove(root: root, device: device) }  // Manifold
         if let root {
             for scope in scopes {
                 try? FileManager.default.removeItem(at: root.appendingPathComponent(scope).appendingPathComponent(device + ".json"))
@@ -274,6 +275,7 @@ final class Sync: ObservableObject {
                                current: { Sync.items(of: profile.id, base: $0) },
                                apply: { Sync.apply($0, to: profile) }))
         }
+        RemoteTabs.pass(root: root, device: device, name: Sync.macName)  // Manifold: open tabs for the iPhone
         others = seen.sorted()
         if problem == nil { lastSynced = Date() }
     }
