@@ -39,6 +39,8 @@ enum ForkBench {
                     "live": other.tabs.filter { $0.built?.window != nil && $0.built?.window === other.window }.map(Bench.short),
                     "pictures": pictures,
                     "key": other.window?.isKeyWindow == true,
+                    // The pages whose clicks, menus and fields this window handles.
+                    "answers": other.tabs.filter { ($0.delegate as AnyObject?) === other }.map(Bench.short),
                 ]
             }]
         case "measure":

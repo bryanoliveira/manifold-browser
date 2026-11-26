@@ -37,7 +37,7 @@ enum ManifoldOwnerDefaults {
         "pageZoom": 1.15,
         "pages.bounce": true,
         "pages.capture": false,
-        "pages.dusk": true,
+        "pages.dusk": false,
         "passwords.fill": false,
         "passwords.save": false,
         "pins.linksNewTab": true,

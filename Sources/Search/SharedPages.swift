@@ -191,6 +191,11 @@ enum SharedPages {
               let current = page.window, current !== window, let from = Browsers.browser(for: current)
         else {
             dropPicture(in: stage)
+            // Coming from no window at all: the one that last showed it has
+            // moved on to another tab, or made it and handed it over with the
+            // row. Its clicks, menus and fields still went to that window,
+            // so a link opened from here opened over there.
+            if page.window == nil, let web = page as? WKWebView { adopt(web, into: stage) }
             return true
         }
         // The window in front: the one last brought forward (Browsers.front),
@@ -211,6 +216,16 @@ enum SharedPages {
             for other in stages.allObjects where other !== stage && other.window === current { other.needsLayout = true }
         }
         return true
+    }
+
+    /// The page's tab answers to the window whose stage is taking it. Only
+    /// when another window had it: each handover adds the window's few
+    /// watches on the tab (Browser.prepare).
+    private static func adopt(_ web: WKWebView, into stage: StageView) {
+        guard let to = Browsers.browser(for: stage.window),
+              let tab = to.tabs.first(where: { $0.built === web }), (tab.delegate as AnyObject?) !== to
+        else { return }
+        to.prepare(tab)
     }
 
     /// A window came to the front: its stages look again, and take any page

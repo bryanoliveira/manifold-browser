@@ -79,6 +79,25 @@ def main():
         t.ok("and closed there, gone from both",
              wait(lambda: all(opened not in x["tabs"] for x in shared())), shared())
 
+        # A page window 1 made and moved on from, shown next in window 2: its
+        # clicks, menus and fields are window 2's, or a link opened from it
+        # opened in window 1.
+        sv.cmd({"do": "windows", "action": "front", "n": 1})
+        made = sv.cmd({"do": "open", "url": f"{sv.BASE}/tall", "window": 1}).get("id")
+        wait(lambda: all(made in x["tabs"] for x in shared()))
+        sv.cmd({"do": "select", "id": made, "window": 1})
+        wait(lambda: made in shared()[0]["live"])
+        sv.cmd({"do": "select", "id": tab, "window": 1})
+        wait(lambda: made not in shared()[0]["live"])
+        sv.cmd({"do": "windows", "action": "front", "n": 2})
+        sv.cmd({"do": "select", "id": made, "window": 2})
+        t.ok("a page window 1 moved on from, live in window 2",
+             wait(lambda: made in shared()[1]["live"]), shared())
+        t.ok("…answers to window 2", wait(lambda: made in shared()[1]["answers"]), shared())
+        sv.cmd({"do": "select", "id": tab, "window": 2})
+        sv.cmd({"do": "close", "id": made})
+        wait(lambda: all(made not in x["tabs"] for x in shared()))
+
         # Window 2 goes to another space; a tab opened meanwhile in the space it
         # left is there when it comes back, the same tab.
         sv.cmd({"do": "space", "action": "new", "name": "Work", "window": 2})
