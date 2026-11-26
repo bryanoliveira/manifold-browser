@@ -166,6 +166,27 @@ enum SharedPages {
         }
     }
 
+    /// Why another window keeps this tab awake and open (Sleep.swift,
+    /// Closing.swift): it shows it, or holds the tab's download, question
+    /// or video. Each window checks only what it holds itself (busy), so a
+    /// tab downloading in one window was put to sleep by the other.
+    static func keptElsewhere(_ tab: Tab, by browser: Browser) -> String? {
+        guard on else { return nil }
+        if shownElsewhere(tab, by: browser) { return "on screen in another window" }
+        for other in Browsers.all where other !== browser && !other.retired {
+            if let why = other.busy(tab) { return why }
+        }
+        return nil
+    }
+
+    /// A window closing (Browser.retire): the pages it showed stay with the
+    /// space, seen until now. Left as they were, their clock read from when
+    /// they were picked, and they slept in the other window within a minute.
+    static func closing(_ browser: Browser) {
+        guard on else { return }
+        for tab in browser.tabs where browser.visibleTabIDs.contains(tab.id) && heldElsewhere(tab, by: browser) { tab.touch() }
+    }
+
     /// The window extensions see a tab in: the first whose row on screen
     /// has it, as Extensions.browser(of:) answers. A tab in two windows' rows
     /// is told of once, in that window (Extensions.follow).

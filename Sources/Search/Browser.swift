@@ -4347,6 +4347,7 @@ final class Browser: NSObject, ObservableObject {
         if peekTab != nil { closePeek() }
         closeSidePanel()
         SidePanelPages.shared.forget(in: self)
+        SharedPages.closing(self)  // Manifold: what it showed, seen until now
         for tab in tabs + parkedTabs where !SharedPages.heldElsewhere(tab, by: self) { tab.close() }
         parked = [:]
         splits = []

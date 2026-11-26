@@ -267,10 +267,10 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   `SettingsIndex.swift` and `Settings.swift`;
 - for one page in every window (`SharedPages.swift`): in `Browser.swift`, the row's three setters tell it of a
   change, `restoreSession` and `loadRow` take the row another window has, `readRow` and `writeRow` use the space's
-  file, and closing a window leaves tabs another window holds; in `Spaces.swift`, coming back to a space takes the
+  file, and closing a window leaves tabs another window holds, seen until then; in `Spaces.swift`, coming back to a space takes the
   live row, and putting a space away leaves tabs held elsewhere; `Stage.swift` asks before taking a page from
   another window and keeps the picture; `Windows.swift` tells it which window came to the front; `Sleep.swift` and
-  `Closing.swift` keep awake and open a tab another window shows; `Extensions.swift` tells extensions of a tab in
+  `Closing.swift` keep awake and open a tab another window shows or is busy with; `Extensions.swift` tells extensions of a tab in
   one window; its switch is in `SettingsIndex.swift` and `Settings.swift`. Every hook does nothing with the switch
   off;
 - for long rows (`LongLists.swift`): four stacks in `Side.swift` made lazy past 100 rows;

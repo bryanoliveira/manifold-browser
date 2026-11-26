@@ -175,7 +175,7 @@ extension Browser {
     func awake(because tab: Tab) -> String? {
         // With the last window closed (`shut`) nothing is on screen.
         if !shut, visibleTabIDs.contains(tab.id) { return "on screen" }
-        if SharedPages.shownElsewhere(tab, by: self) { return "on screen in another window" }  // Manifold
+        if let kept = SharedPages.keptElsewhere(tab, by: self) { return kept }  // Manifold
         if tab.pin != nil, let kept = PinSleep.on ? (mayNotify(tab) ? "pinned, and its site may send notifications" : nil) : pinKept(tab) { return kept }  // Manifold: PinSleep.swift
         if tab.bench { return "a bench tab" }
         if tab.isBlank { return "blank" }
