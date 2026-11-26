@@ -85,7 +85,7 @@ extension Browser {
         let set = Store.settings.double(forKey: "sleep.after")
         if set > 0 { return set }
         let wait = SleepPace.chosen.wait
-        return Motion.savingPower ? min(wait, SleepPace.sooner.wait) : wait
+        return LowPowerSleep.now ? min(wait, SleepPace.sooner.wait) : wait  // Manifold: its own switch (LowPowerSleep.swift)
     }
 
     /// Started once, at launch. The same look closes the tabs left alone

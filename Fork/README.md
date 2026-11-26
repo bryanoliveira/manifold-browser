@@ -133,6 +133,10 @@ it does and what is left that only the fork does.
   tab sleep timer, as any tab does, unless its site may send notifications. To keep one running, use upstream's Keep
   This Site Awake in its Site Information card. Settings › Tabs › Pins sleep like other tabs, on by default; off is
   upstream's rule (`PinSleep.swift`).
+- **Tabs keep their wait in Low Power Mode.** Upstream's Save power in Low Power Mode both simplifies motion and cuts
+  the tabs' wait to ten minutes, so lighter animations on battery came with tabs sleeping twelve times sooner than a
+  two-hour choice. Here the shorter wait has its own switch, Settings › Tabs › Sleep tabs sooner in Low Power Mode, off
+  by default; on is upstream's rule (`LowPowerSleep.swift`, `Tests/low_power_sleep.py`).
 - **A pin is closed by a second click.** The first click on a pin's cross, or with the middle button, puts it down
   as upstream does. A second one, on the pin put down, unpins and closes it. Upstream drew no cross on a pin put
   down. A pin put down out of sight leaves you on the tab you're on (`Browser.closeTab`, `TabCloseTests`).
@@ -314,6 +318,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   its switch in `Settings.swift`;
 - for pins sleeping (`PinSleep.swift`): one line in `awake(because:)` in `Sleep.swift`; its entry and switch beside
   the one above;
+- for the shorter wait in Low Power Mode (`LowPowerSleep.swift`): one line in `Browser.sleepAfter` in `Sleep.swift`;
+  the Save power entry's detail, its own entry and its switch in `SettingsIndex.swift` and `Settings.swift`;
 - for a pin closed by a second click: `Browser.closeTab`, the guard on `leave` where a pin is put down in
   `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the

@@ -7,6 +7,8 @@ import WebKit
 //   "profile"  moves the space on screen to the profile named `name`
 //   "strip"    turns the buttons for spaces on or off (`on`), and says
 //              which spaces have a button (SpaceStrip.swift)
+//   "sleep-wait" how long tabs wait to sleep, Low Power Mode played
+//              (LowPowerSleep.swift)
 //   "shared"   every window's row and which of its pages it holds live, for
 //              One page in every window (SharedPages.swift)
 //   "extensions" how many tabs the extensions' record follows and holds
@@ -28,6 +30,16 @@ enum ForkBench {
             return ["shown": browser.prefs.showsSpaceButtons,
                     "buttons": browser.prefs.showsSpaceButtons ? SpaceStrip.listed(browser).map(\.name) : [],
                     "count": SpaceButtons.count(browser.prefs, browser.spaces)]
+        case "sleep-wait":
+            // How long a tab waits to sleep, with Low Power Mode played
+            // (`lowPower`) and the switch set (`switch`; null unsets it), for
+            // Tests/low_power_sleep.py (LowPowerSleep.swift).
+            if let low = request["lowPower"] as? Bool { Motion.testLowPower = low }
+            if request.keys.contains("switch") {
+                if let on = request["switch"] as? Bool { Store.settings.set(on, forKey: LowPowerSleep.key) }
+                else { Store.settings.removeObject(forKey: LowPowerSleep.key) }
+            }
+            return ["wait": Browser.sleepAfter, "lightMotion": Motion.light]
         case "shared":
             return ["on": SharedPages.on, "windows": Browsers.all.enumerated().map { n, other -> [String: Any] in
                 let pictures = other.window.map { pictureCount(in: $0.contentView) } ?? 0

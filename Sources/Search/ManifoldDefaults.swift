@@ -36,6 +36,9 @@ enum ManifoldDefaults {
         // pins sleep like other tabs (PinSleep.swift).
         "manifold.groupsAreFolders": true,
         "manifold.folderPinsSleep": true,
+        // Lighter motion in Low Power Mode leaves the tabs' wait alone
+        // (LowPowerSleep.swift).
+        "manifold.lowPowerSleep": false,
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
         // Extensions see every space's tabs (ExtensionSpaces.swift).

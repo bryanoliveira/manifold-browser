@@ -312,7 +312,7 @@ enum SettingsIndex {
               keys: ["bookmarks.newTabOnly"], words: ["favorites bar", "bookmarks toolbar", "new tab", "only", "hide", "chrome", "edge"],
               parent: "bookmarks.bar"),
         .init(id: "motion.light", group: "motion", icon: "leaf",
-              title: "Save power in Low Power Mode", detail: "Simpler motion while saving power or running hot; idle tabs sleep sooner in Low Power Mode",
+              title: "Save power in Low Power Mode", detail: "Simpler motion while saving power or running hot",  // Manifold: tabs sleep sooner on their own switch (LowPowerSleep.swift)
               more: "In Low Power Mode, or while the Mac runs hot. Pages are left as they are.",
               keys: [Motion.lightKey], words: ["battery", "animations", "motion"]),
         .init(id: "motion.instant", group: "motion", icon: "bolt",
@@ -402,6 +402,11 @@ enum SettingsIndex {
         .init(id: "tabs.sleep.dim", group: "memory", icon: "moon",
               title: "Dim sleeping tabs", detail: "A resting tab's title and icon fade until you go to it",
               keys: ["tabs.sleep.dim"], words: ["sleep", "dim", "fade", "inactive", "suspend"]),
+        // Manifold (LowPowerSleep.swift).
+        .init(id: LowPowerSleep.key, group: "memory", icon: "battery.25percent",
+              title: "Sleep tabs sooner in Low Power Mode", detail: "After ten minutes away at most, whatever How soon says",
+              more: "Off, tabs keep the wait you chose on battery too. Simpler motion has its own switch, Save power in Low Power Mode.",
+              keys: [LowPowerSleep.key], words: ["battery", "low power", "sleep", "power", "energy"]),
         .init(id: "tabs.close.after", group: "memory", icon: "timer",
               title: "Close tabs you leave alone", detail: "Pinned, named and grouped tabs stay. ⇧⌘T brings one back",
               more: "Counted from when you last left the tab, while Manifold is quit too. Private tabs, sound, calls and anything typed stay.",
