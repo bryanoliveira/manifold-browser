@@ -806,11 +806,13 @@ struct Helm: View {
                     Door(icon: "chevron.left", help: "Back", shortcut: "tabs.back", held: { Rewind.menu(tab, back: true) }) { browser.back() }
                         .disabled(!back)
                         .opacity(back ? 1 : 0.3)
+                        .overlay { NavMiddleClick(tab: tab, back: true) }  // Manifold
                 }
                 if !browser.prefs.hidesForward {
                     Door(icon: "chevron.right", help: "Forward", shortcut: "tabs.forward", held: { Rewind.menu(tab, back: false) }) { browser.forward() }
                         .disabled(!forward)
                         .opacity(forward ? 1 : 0.3)
+                        .overlay { NavMiddleClick(tab: tab, back: false) }  // Manifold
                 }
                 // Reload, or stop while it is still coming.
                 if !browser.prefs.hidesReload {

@@ -7,6 +7,8 @@ import WebKit
 //   "profile"  moves the space on screen to the profile named `name`
 //   "strip"    turns the buttons for spaces on or off (`on`), and says
 //              which spaces have a button (SpaceStrip.swift)
+//   "nav-middle" where the middle button's catcher over Back or Forward is
+//              (NavMiddleClick.swift)
 //   "sleep-wait" how long tabs wait to sleep, Low Power Mode played
 //              (LowPowerSleep.swift)
 //   "shared"   every window's row and which of its pages it holds live, for
@@ -30,6 +32,18 @@ enum ForkBench {
             return ["shown": browser.prefs.showsSpaceButtons,
                     "buttons": browser.prefs.showsSpaceButtons ? SpaceStrip.listed(browser).map(\.name) : [],
                     "count": SpaceButtons.count(browser.prefs, browser.spaces)]
+        case "nav-middle":
+            // Where the catcher over Back (`back`: true) or Forward lies, as
+            // the bench's "hit" takes a point: from the window's top left
+            // (NavMiddleClick.swift).
+            func find(_ view: NSView?) -> NSView? {
+                guard let view else { return nil }
+                if view.identifier == NavMiddleClick.id(back: request["back"] as? Bool ?? true) { return view }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            guard let window = browser.window, let view = find(window.contentView?.superview) else { return ["found": false] }
+            let rect = view.convert(view.bounds, to: nil)
+            return ["found": true, "x": rect.midX, "y": window.frame.height - rect.midY]
         case "sleep-wait":
             // How long a tab waits to sleep, with Low Power Mode played
             // (`lowPower`) and the switch set (`switch`; null unsets it), for
