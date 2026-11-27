@@ -17,6 +17,8 @@ import WebKit
 //              One page in every window (SharedPages.swift)
 //   "extensions" how many tabs the extensions' record follows and holds
 //              (ExtensionSpaces.swift)
+//   "frames"   what a script gives in every frame of a tab's page, the
+//              extensions' framed pages too (Tests/scholar_reader.py)
 
 @MainActor
 enum ForkBench {
@@ -250,9 +252,56 @@ enum ForkBench {
                     "own": Dictionary(uniqueKeysWithValues: browser.spaces.map { space in
                         (space.name, Pins.defs(space.id).map { $0.listed == true ? "row " + $0.home : $0.home })
                     })]
+        case "frames":
+            // Every frame of the tab `id`'s page, with what `js` gives in
+            // each, for Tests/scholar_reader.py: `eval` reaches only the top
+            // frame, and an extension's page framed in a website's tab is out
+            // of its reach. WebKit's frame tree is on its private side. The
+            // answer is the last round's; each call starts the next one.
+            guard let id = request["id"] as? String,
+                  let web = browser.tabs.first(where: { Bench.short($0) == id })?.built else { return ["error": "no such tab"] }
+            evaluateInFrames(request["js"] as? String ?? "location.href", in: web)
+            return ["frames": framesSeen]
         default:
             return nil
         }
+    }
+
+    private static var framesSeen: [[String: Any]] = []
+
+    private static func evaluateInFrames(_ js: String, in web: WKWebView) {
+        let ask = NSSelectorFromString("_frames:")
+        guard web.responds(to: ask), let imp = web.method(for: ask) else {
+            framesSeen = [["error": "this WebKit has no frame tree"]]
+            return
+        }
+        typealias Reply = @convention(block) (AnyObject?) -> Void
+        typealias Ask = @convention(c) (AnyObject, Selector, Reply) -> Void
+        let reply: Reply = { root in
+            MainActor.assumeIsolated {
+                var infos: [WKFrameInfo] = []
+                func walk(_ node: AnyObject?) {
+                    guard let node = node as? NSObject else { return }
+                    if let info = node.value(forKey: "info") as? WKFrameInfo { infos.append(info) }
+                    for child in node.value(forKey: "childFrames") as? [AnyObject] ?? [] { walk(child) }
+                }
+                walk(root)
+                var out = infos.map { ["url": $0.request.url?.absoluteString ?? "", "main": $0.isMainFrame] as [String: Any] }
+                var left = infos.count
+                if left == 0 { framesSeen = [] }
+                for (n, info) in infos.enumerated() {
+                    web.evaluateJavaScript(js, in: info, in: .page) { result in
+                        switch result {
+                        case .success(let value): out[n]["value"] = (value as? String) ?? String(describing: value)
+                        case .failure(let error): out[n]["error"] = error.localizedDescription
+                        }
+                        left -= 1
+                        if left == 0 { framesSeen = out }
+                    }
+                }
+            }
+        }
+        unsafeBitCast(imp, to: Ask.self)(web, ask, reply)
     }
 
     /// Whether the view holds `browser`'s page on show: its ContentView's

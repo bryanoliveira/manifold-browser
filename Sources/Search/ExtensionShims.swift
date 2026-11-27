@@ -51,7 +51,7 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "8+manifold.1"  // Manifold: ScholarReader, FramedWorkerKeepalive; distinct from any upstream value
+    nonisolated private static let preparation = "8+manifold.2"  // Manifold: ScholarReader, FramedWorkerKeepalive; distinct from any upstream value
     nonisolated static let version: String = {
         SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()

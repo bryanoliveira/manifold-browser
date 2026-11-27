@@ -205,11 +205,17 @@ it does and what is left that only the fork does.
   (playing sound, on a call, downloading). Its outcome goes back to the iPhone. With 3,000 tabs, putting the list
   together costs under a millisecond a pass, and it is written only when it changed, at most every 25 seconds
   (`RemoteTabs.swift`, `Tests/remote_tabs.py`; the iPhone's side is in manifold-browser-iOS).
-- **Google Scholar PDF Reader: two repairs.** WebKit ignores the manifest's sandbox for the reader's loader frame and
-  pauses drawing in it, so the package is mended as it is prepared (`ScholarReader.swift`). WebKit also stops an
-  idle extension worker after half a minute, and a worker started again while one of its extension's pages is
-  framed in a website's tab has no extension APIs. A framed extension page now tells its worker every 15 seconds
-  that it is there (`FramedWorkerKeepalive.swift`). `Tests/scholar_reader.py`, which needs the network, passes.
+- **Google Scholar PDF Reader: two repairs.** The reader draws a paper inside a loader frame of its own, with
+  PDF.js. In WebKit, PDF.js can't start its worker in that frame, and WebKit pauses drawing there. So the package is
+  mended as it is prepared: the worker's script is loaded into the frame, and a timer stands in for drawing callbacks
+  (`ScholarReader.swift`). Version 0.5.4 of the extension builds the frame's sandbox differently, so the mends were
+  skipped and every PDF showed "Failed to load PDF document". The package is now recognised in either form, and the
+  reader's own reason for a failure goes to the extension's errors. WebKit also stops an idle extension worker after
+  half a minute, and a worker started again while one of its extension's pages is framed in a website's tab has no
+  extension APIs. A framed extension page now tells its worker every 15 seconds that it is there
+  (`FramedWorkerKeepalive.swift`). `Tests/scholar_reader.py`, which needs the network, passes only when page 1 of a
+  small PDF and of a real 2 MB arXiv paper is drawn in the reader; the bench's `frames` action reads inside the
+  reader's frame for it (`ForkBench.swift`).
 
 ## Taken from upstream
 
@@ -347,7 +353,7 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   one line each in `SyncMerge.swift` and `ICloudSync.swift` that keep a folder's place when a sync rebuilds it;
 - for the Scholar reader and framed workers (`ScholarReader.swift`, `FramedWorkerKeepalive.swift`): in
   `ExtensionShims.swift`, one line in `prepare`, the keepalive added to the shim in `shim(for:)`, and `preparation`
-  set to a value of the fork's own ("8+manifold.1"), so it never equals one upstream uses;
+  set to a value of the fork's own ("8+manifold.2"), so it never equals one upstream uses;
 - for every profile's spaces on the buttons (`SpaceStrip.swift`): in `Spaces.swift`, `SpaceButtons` lists
   `SpaceStrip.listed` and counts `SpaceStrip.count`, `SpaceButton` takes a right-click, and the space menu's Profile
   item; one line in `Bench.swift` that hands the fork's own test actions to `ForkBench.swift`;
@@ -411,12 +417,12 @@ Desktop & Dock › Default web browser.
 - A worker that WebKit stops for another reason while one of its extension's pages is framed in a website's tab,
   such as a crash of its process, still can't start again until that tab is reloaded or closed.
 - After you sign in from Scholar PDF Reader, the Scholar tab it opened stays open; in Chrome it closes itself.
+- Google Scholar PDF Reader draws papers in a hidden probe, where nobody is signed in to Scholar. Whether its
+  signed-in features work in daily use is not yet checked.
 - "Let a script drive Manifold" and "Let coding agents use Manifold" turn off again at every launch, with a line
   saying they were turned on outside Settings, since Manifold has no keychain place to remember them in.
 - Below about 216 points wide, the column's content stops narrowing with the window (upstream's
   `NarrowColumnTests` fails); the fork's own top bar is the likely cause.
-- Google Scholar PDF Reader still fails in daily use (a blank reader, no sign-in), although its test passes in a
-  hidden probe. The cause is not found yet.
 - 1Password doesn't connect to its desktop app in Manifold, while it does in upstream's Search. 1Password's log
   says it doesn't recognise the browser. Manifold is signed with an Apple Development certificate and Search with a
   Developer ID, which is the likely difference; it is not confirmed.
