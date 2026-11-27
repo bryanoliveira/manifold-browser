@@ -1849,6 +1849,7 @@ struct TabMenu: View {
                         Label(space.name, systemImage: space.symbol)
                     }
                 }
+                CrossProfileMoveItems(browser: browser, tabs: picked)  // Manifold: other profiles' spaces
                 if browser.spaces.count > 1 { Divider() }
                 Button("New Space…") {
                     browser.askForSpace { space in
@@ -2009,6 +2010,7 @@ struct TabMenu: View {
                         Label(space.name, systemImage: space.symbol)
                     }
                 }
+                CrossProfileMoveItems(browser: browser, tabs: [tab])  // Manifold: other profiles' spaces
                 if browser.spaces.count > 1 { Divider() }
                 Button("New Space…") {
                     browser.askForSpace { space in

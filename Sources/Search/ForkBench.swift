@@ -7,6 +7,8 @@ import WebKit
 //   "profile"  moves the space on screen to the profile named `name`
 //   "strip"    turns the buttons for spaces on or off (`on`), and says
 //              which spaces have a button (SpaceStrip.swift)
+//   "move-profile" another profile's spaces offered, a tab moved there, and
+//              each tab's store (CrossProfileMove.swift)
 //   "nav-middle" where the middle button's catcher over Back or Forward is
 //              (NavMiddleClick.swift)
 //   "sleep-wait" how long tabs wait to sleep, Low Power Mode played
@@ -32,6 +34,26 @@ enum ForkBench {
             return ["shown": browser.prefs.showsSpaceButtons,
                     "buttons": browser.prefs.showsSpaceButtons ? SpaceStrip.listed(browser).map(\.name) : [],
                     "count": SpaceButtons.count(browser.prefs, browser.spaces)]
+        case "move-profile":
+            // Move to Space into another profile's space (CrossProfileMove.swift):
+            // with no `id`, the spaces offered, each profile's; with `id` (a
+            // tab of this window) and `to` (a space's id), the move.
+            // `stores`: which store each tab of this window keeps its cookies in.
+            if request["stores"] as? Bool == true {
+                return ["stores": Dictionary(browser.tabs.map { (Bench.short($0), $0.store.identifier?.uuidString ?? "default") },
+                                             uniquingKeysWith: { a, _ in a })]
+            }
+            guard let id = request["id"] as? String else {
+                return ["targets": CrossProfileMove.targets(for: browser).map { target -> [String: Any] in
+                    ["profile": target.profile.name,
+                     "spaces": target.spaces.map { ["id": $0.id.uuidString, "name": $0.name] }]
+                }]
+            }
+            guard let tab = browser.tabs.first(where: { Bench.short($0) == id.prefix(8).lowercased() }),
+                  let to = (request["to"] as? String).flatMap(UUID.init(uuidString:)),
+                  let space = Spaces.read().first(where: { $0.id == to }) else { return ["moved": false] }
+            CrossProfileMove.move([tab], from: browser, to: space)
+            return ["moved": true]
         case "nav-middle":
             // Where the catcher over Back (`back`: true) or Forward lies, as
             // the bench's "hit" takes a point: from the window's top left

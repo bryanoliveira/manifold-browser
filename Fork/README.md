@@ -151,6 +151,11 @@ it does and what is left that only the fork does.
   hairline, which read as a white border on a column of glass or colour (`PageShadow.swift`). The side panel beside
   the page gets a seam of shadow for the same reason: upstream's near-white hairline read as a white border beside a
   dark page or panel.
+- **Move to Space reaches other profiles' spaces**, under each profile's name. The page reopens there at its
+  address, with that profile's cookies and sign-ins, as upstream reopens a page moved to a space with other sign-ins;
+  the tab left behind closes, so ⇧⌘T brings it back. It lands in the window showing the space, in the row a window
+  holds aside for it, or at the end of the space's file. Pins and private tabs stay (`CrossProfileMove.swift`,
+  `Tests/cross_profile_move.py`).
 - **The middle button on Back or Forward opens that page in a new tab**, behind, where a link's middle click would
   put it; so does a ⌘-click, as in Safari and Chrome (`NavMiddleClick.swift`, `Tests/nav_middle_click.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
@@ -331,6 +336,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - the air above the foot: `footHeight` in `Side.swift`;
 - for the shadow from the page: the hairline's line in `Side.swift`, and the side panel's in `SidePanel.swift`;
 - for the middle button on Back and Forward (`NavMiddleClick.swift`): an overlay on each in `TabBar.swift`'s `Wheel`;
+- for moving tabs to other profiles' spaces (`CrossProfileMove.swift`): one line in each of the two Move to Space menus
+  in `TabBar.swift`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
