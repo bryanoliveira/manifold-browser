@@ -904,7 +904,7 @@ struct SidePanelBeside: View {
         if card {
             handle.frame(width: Metrics.cardGap)
         } else {
-            Rectangle().fill(Palette.hairline).frame(width: 1)
+            PageShadow.Seam().frame(width: 1)  // Manifold: a seam of shadow, not a light hairline (PageShadow.swift)
                 .overlay { handle.frame(width: 7) }
         }
     }

@@ -7,6 +7,11 @@ import SwiftUI
 // inner edge, gone 10 points in, a little stronger in dark mode, where a
 // shadow on a dark ground needs more to be seen. A test run keeps upstream's
 // hairline.
+//
+// The side panel beside the page, edge to edge, is set off by upstream's
+// hairline too: near white in light mode, a white border beside a dark page
+// or panel. Here it is a seam of shadow instead (PageShadow.Seam), a soft
+// grey between white pages and lost between dark ones.
 
 struct PageShadow: View {
     /// The column's side that touches the page.
@@ -17,6 +22,16 @@ struct PageShadow: View {
         // Upstream's hairline in a test run, whose pictures of the column
         // count its pixels up to there.
         if Store.testing { Rectangle().fill(Palette.hairline).frame(width: 1) } else { shadow }
+    }
+
+    /// The line between the page and the side panel, edge to edge
+    /// (SidePanel.swift), in place of upstream's hairline.
+    struct Seam: View {
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Rectangle().fill(Store.testing ? Palette.hairline : .black.opacity(scheme == .dark ? 0.45 : 0.12))
+        }
     }
 
     private var shadow: some View {

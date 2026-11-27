@@ -148,7 +148,11 @@ it does and what is left that only the fork does.
   only the last tab.
 - **Air between the last tab and the buttons at the column's foot**, 8 points, so the rows don't run into them.
 - **A shadow from the page into the column**, with the page edge to edge (cards off), in place of upstream's light
-  hairline, which read as a white border on a column of glass or colour (`PageShadow.swift`).
+  hairline, which read as a white border on a column of glass or colour (`PageShadow.swift`). The side panel beside
+  the page gets a seam of shadow for the same reason: upstream's near-white hairline read as a white border beside a
+  dark page or panel.
+- **The middle button on Back or Forward opens that page in a new tab**, behind, where a link's middle click would
+  put it; so does a ⌘-click, as in Safari and Chrome (`NavMiddleClick.swift`, `Tests/nav_middle_click.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`). Upstream's "Start with a
   fresh window" also opens on an empty tab, but it lets go of last time's tabs.
@@ -325,7 +329,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
 - the air above the foot: `footHeight` in `Side.swift`;
-- for the shadow from the page: the hairline's line in `Side.swift`;
+- for the shadow from the page: the hairline's line in `Side.swift`, and the side panel's in `SidePanel.swift`;
+- for the middle button on Back and Forward (`NavMiddleClick.swift`): an overlay on each in `TabBar.swift`'s `Wheel`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
   `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
