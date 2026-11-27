@@ -7935,7 +7935,7 @@ final class Browser: NSObject, ObservableObject {
             if siteChip == nil { pastSearches = nil }
         }
         guard !summoning else {
-            offers = openPages(matching: typed)
+            offers = openPages(matching: typed) + OtherSpaceTabs.offers(for: typed, in: self, room: 3)  // Manifold: other spaces' tabs
             // What Return does with words no open page answers to, as a row of
             // its own after the pages that do: a new tab, so the page ⌘K was
             // pressed over stays as it was (⌘L is the key for changing it).
@@ -8047,7 +8047,7 @@ final class Browser: NSObject, ObservableObject {
         return (open + pins).compactMap { tab in
             guard let url = tab.address else { return nil }
             return Suggestion(key: tab.label, title: Address.pretty(url), url: url, kind: .open, tab: tab.id, pinned: tab.pin != nil)
-        }
+        } + OtherSpaceTabs.offers(for: typed, in: self, room: 3 - open.count)  // Manifold: other spaces' tabs
     }
 
     /// How well what is typed names a tab: 3 when its name or address starts
@@ -8342,7 +8342,7 @@ final class Browser: NSObject, ObservableObject {
         summoning = false
         if case .command(let command) = offer.kind {
             command.run(on: self)
-        } else if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
+        } else if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) ?? OtherSpaceTabs.bring(offer, into: self) {  // Manifold: or another space's
             // From the empty page of a pair, as Return takes it (submit):
             // that tab comes into the pair.
             if let blank = active, blank.isBlank, split(for: blank) != nil,
@@ -8486,7 +8486,7 @@ final class Browser: NSObject, ObservableObject {
         // A page already open is switched to, not opened again.
         if let picked, offers.indices.contains(picked),
            let id = offers[picked].tab,
-           let tab = tabs.first(where: { $0.id == id }) {
+           let tab = tabs.first(where: { $0.id == id }) ?? OtherSpaceTabs.bring(offers[picked], into: self) {  // Manifold: or another space's
             summoning = false
             // From the empty page of a pair: that tab comes into the pair.
             if let blank = active, blank.isBlank, split(for: blank) != nil, !aside,

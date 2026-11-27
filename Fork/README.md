@@ -156,6 +156,12 @@ it does and what is left that only the fork does.
   the tab left behind closes, so ⇧⌘T brings it back. It lands in the window showing the space, in the row a window
   holds aside for it, or at the end of the space's file. Pins and private tabs stay (`CrossProfileMove.swift`,
   `Tests/cross_profile_move.py`).
+- **The field offers open tabs of every space**, not only the one on screen: ⌘K and "⌘T finds your open tabs" list up
+  to three more under the space's own, each saying its space, and picking one goes to that space and tab. Upstream's
+  offered a page open in another space as a place to load, opening it twice. A space no window holds is read from
+  its file. The pages are gathered on the first key and kept while typing goes on: with 2,000 tabs in eight other
+  spaces, a key takes 1.7 ms against 1.3 ms without, the first key of a search 8 ms (`OtherSpaceTabs.swift`,
+  `Tests/other_space_tabs.py`).
 - **The middle button on Back or Forward opens that page in a new tab**, behind, where a link's middle click would
   put it; so does a ⌘-click, as in Safari and Chrome (`NavMiddleClick.swift`, `Tests/nav_middle_click.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
@@ -345,6 +351,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - the air above the foot: `footHeight` in `Side.swift`;
 - for the shadow from the page: the hairline's line in `Side.swift`, and the side panel's in `SidePanel.swift`;
 - for the middle button on Back and Forward (`NavMiddleClick.swift`): an overlay on each in `TabBar.swift`'s `Wheel`;
+- for other spaces' tabs in the field (`OtherSpaceTabs.swift`): in `Browser.swift`, the end of `tabOffers`, ⌘K's line in
+  `guess`, and the tab looked up in `submit` and `take`;
 - for moving tabs to other profiles' spaces (`CrossProfileMove.swift`): one line in each of the two Move to Space menus
   in `TabBar.swift`;
 - for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
