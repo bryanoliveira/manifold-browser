@@ -125,7 +125,15 @@ enum SharedPages {
         guard let live = live(browser.spaceID, for: browser) else { return false }
         let extras = browser.extras(for: browser.spaceID, beside: live.tabs)
         browser.tabGroups = live.groups ?? []
-        browser.showRow(live.tabs + extras, active: live.active, splits: live.splits)
+        // ⌘N's window: on the row's empty tab, or a new one, never on the
+        // page in front of the window it came from (ManifoldLaunch.swift).
+        if ManifoldLaunch.joinsBlank {
+            let blank = live.tabs.first { $0.isBlank && $0.pin == nil }
+            browser.showRow(live.tabs + extras, active: blank?.id, splits: live.splits, blank: true)
+            if blank == nil { ManifoldLaunch.placeBlank(browser) }
+        } else {
+            browser.showRow(live.tabs + extras, active: live.active, splits: live.splits)
+        }
         for tab in browser.tabs where browser.visibleTabIDs.contains(tab.id) { _ = tab.wake() }
         return true
     }

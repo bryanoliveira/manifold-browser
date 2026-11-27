@@ -160,7 +160,9 @@ it does and what is left that only the fork does.
   put it; so does a ⌘-click, as in Safari and Chrome (`NavMiddleClick.swift`, `Tests/nav_middle_click.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`). Upstream's "Start with a
-  fresh window" also opens on an empty tab, but it lets go of last time's tabs.
+  fresh window" also opens on an empty tab, but it lets go of last time's tabs. A window opened with ⌘N opens on the
+  space's empty tab, or a new one, as upstream means it to: with one page in every window it joined the row on the
+  tab in front of the window it came from, and took that page from it, a call included (`Tests/new_window_blank.py`).
 - **A dimmed tab's icon is grey too.** Upstream's "Dim sleeping tabs" (on by default here) fades a sleeping tab's
   title and icon until the pointer is on it. Here the icon also loses its colour while it is dimmed.
 - **The row that makes new tabs at the top** of the tabs, under the pins. Upstream has New tab position: Top; here it
@@ -319,8 +321,9 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for a dimmed icon in grey: one line in `Mark` in `Icons.swift`;
 - for new tabs at the top: the row that makes them placed by the setting in `Side.swift`, under the line that keeps
   the pins and groups apart;
-- for a new tab at launch: one condition in `restoreSession` in `Browser.swift`, and its switch in
-  `SettingsIndex.swift` and `Settings.swift`;
+- for a new tab at launch and with ⌘N: one condition in `restoreSession` in `Browser.swift`, ⌘N's window made through
+  `ManifoldLaunch.fresh` in `Browsers.newWindow` (`Windows.swift`), and its switch in `SettingsIndex.swift` and
+  `Settings.swift`;
 - for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;

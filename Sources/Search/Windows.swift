@@ -173,7 +173,7 @@ enum Browsers {
         // Folded or not as the window it came from, as in Safari and Arc.
         var fresh = WindowRecord(space: front?.spaceID ?? Space.firstID)
         if front?.isPopup == false, front?.folded == true { fresh.folded = true }
-        let browser = Browser(record: fresh)
+        let browser = ManifoldLaunch.fresh { Browser(record: fresh) }  // Manifold: it opens on a new tab
         open(browser, frame: nil)
     }
 

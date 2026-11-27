@@ -605,7 +605,7 @@ enum SettingsIndex {
               keys: ["commandbar"], words: ["commands", "command palette"]),
         // Manifold (ManifoldLaunch.swift).
         .init(id: ManifoldLaunch.key, group: "opening", icon: "plus.square.on.square",
-              title: "Open on a new tab", detail: "At launch, each window opens on an empty tab; the others wait, asleep",
+              title: "Open on a new tab", detail: "At launch and with ⌘N, a window opens on an empty tab; the others wait, asleep",
               keys: [ManifoldLaunch.key], words: ["startup", "launch", "blank", "new tab", "restore"]),
         .init(id: "start.fresh", group: "opening", icon: "sunrise",
               title: "Start with a fresh window", detail: "Pins, groups and named tabs come back; last time's others don't",
