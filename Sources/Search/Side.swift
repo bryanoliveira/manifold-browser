@@ -1211,7 +1211,7 @@ struct SideBar: View {
                 case .pin(let tab, let depth):
                     // A split pinned whole as a split, as among the tabs.
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
-                            interactive: true, pill: pill, close: { browser.close(tab) })
+                            interactive: true, pill: pill, close: { browser.closeTab(tab) })  // Manifold: put down, then closed
                         .padding(.leading, icons ? 0 : CGFloat(depth) * PinFolderHeading.indent)
                     .overlay(alignment: drop?.after == true ? .bottom : .top) {
                         if let drop, drop.anchor == tab.id {
@@ -1331,7 +1331,7 @@ struct SideBar: View {
                     RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
                 }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
-                        interactive: true, pill: pill, close: { browser.close(tab) })
+                        interactive: true, pill: pill, close: { browser.closeTab(tab) })  // Manifold: put down, then closed
                     .modifier(Carried(index: index, steps: pinSteps, vertical: true,
                                       space: "listed",
                                       cross: { cross(tab, $0, from: .listed) },

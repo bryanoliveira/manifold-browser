@@ -139,7 +139,8 @@ it does and what is left that only the fork does.
   by default; on is upstream's rule (`LowPowerSleep.swift`, `Tests/low_power_sleep.py`).
 - **A pin is closed by a second click.** The first click on a pin's cross, or with the middle button, puts it down
   as upstream does. A second one, on the pin put down, unpins and closes it. Upstream drew no cross on a pin put
-  down. A pin put down out of sight leaves you on the tab you're on (`Browser.closeTab`, `TabCloseTests`).
+  down. A pin put down out of sight leaves you on the tab you're on. The same goes for pins drawn as rows
+  (`Browser.closeTab`, `TabCloseTests`, `Tests/pin_row_close.py`).
 - **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
   it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
   upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
@@ -350,7 +351,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for the shorter wait in Low Power Mode (`LowPowerSleep.swift`): one line in `Browser.sleepAfter` in `Sleep.swift`;
   the Save power entry's detail, its own entry and its switch in `SettingsIndex.swift` and `Settings.swift`;
 - for a pin closed by a second click: `Browser.closeTab`, the guard on `leave` where a pin is put down in
-  `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross;
+  `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross, and the
+  close given to pinned rows, in the pins' list and in their folders;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
 - the air above the foot: `footHeight` in `Side.swift`;
