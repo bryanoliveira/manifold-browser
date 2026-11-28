@@ -846,7 +846,7 @@ struct ContentView: View {
     private var laidFar: CGFloat { farRoom ?? farGap }
 
     /// The column's width: the setting, or where its edge is while held.
-    private var sideWidth: CGFloat { edges.side ?? browser.prefs.columnWidth }
+    private var sideWidth: CGFloat { (edges.side ?? browser.prefs.columnWidth).rounded() }  // Manifold: whole points, or WebKit leaves a pixel bare (Fork/README.md)
 
     /// The page as a card on the window's ground: with the tabs down the
     /// side, the column out or folded away, the switch on, and neither the
@@ -867,7 +867,7 @@ struct ContentView: View {
     /// The side panel's width as drawn: as you left it, or narrower in a
     /// window too narrow to keep 320 points of page beside it.
     private var panelWidth: CGFloat {
-        let asked = edges.panel ?? browser.prefs.sidePanelWidth
+        let asked = (edges.panel ?? browser.prefs.sidePanelWidth).rounded()  // Manifold: whole points, or WebKit leaves a pixel bare (Fork/README.md)
         guard across > 0 else { return asked }
         let left = across - chrome.width - farGap * 2 - 320
         return max(240, min(asked, left))

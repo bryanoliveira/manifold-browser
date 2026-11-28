@@ -1307,6 +1307,8 @@ final class Bench {
                     Int(frame.minX), Int(window.frame.height - frame.maxY),
                     Int(frame.width), Int(frame.height),
                 ]
+                // Its ends in points as laid out, halves kept, and the window's width.
+                out["activePageExact"] = [Double(frame.minX), Double(frame.maxX), Double(window.frame.width)]
             }
             out["keysQuieted"] = PageView.quieted
             // Settings › General › Web Inspector, as each page's WebKit has it.
