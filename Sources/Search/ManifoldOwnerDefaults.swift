@@ -58,7 +58,7 @@ enum ManifoldOwnerDefaults {
         "sidebar.player": true,
         "sidebar.position": "left",
         "sidebar.roomy": true,
-        "sidebar.width": 293.0,
+        "sidebar.width": 416.0,
         "sidepanel.width": 640.0,
         "sites.styles": true,
         "spaces": true,

@@ -407,6 +407,11 @@ enum SettingsIndex {
               title: "Sleep tabs sooner in Low Power Mode", detail: "After ten minutes away at most, whatever How soon says",
               more: "Off, tabs keep the wait you chose on battery too. Simpler motion has its own switch, Save power in Low Power Mode.",
               keys: [LowPowerSleep.key], words: ["battery", "low power", "sleep", "power", "energy"]),
+        // Manifold (MemorySleep.swift).
+        .init(id: MemorySleep.key, group: "memory", icon: "memorychip",
+              title: "Sleep tabs sooner when memory is short", detail: "When macOS says memory is running out, whatever How soon says",
+              more: "Never keeps the wait you chose. A tab out of sight is already paused, and macOS compresses what it holds.",
+              keys: [MemorySleep.key], words: ["memory", "pressure", "ram", "sleep", "swap", "warning", "critical"], kind: .wide),
         .init(id: "tabs.close.after", group: "memory", icon: "timer",
               title: "Close tabs you leave alone", detail: "Pinned, named and grouped tabs stay. ⇧⌘T brings one back",
               more: "Counted from when you last left the tab, while Manifold is quit too. Private tabs, sound, calls and anything typed stay.",

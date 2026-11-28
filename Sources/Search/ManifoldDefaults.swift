@@ -39,6 +39,8 @@ enum ManifoldDefaults {
         // Lighter motion in Low Power Mode leaves the tabs' wait alone
         // (LowPowerSleep.swift).
         "manifold.lowPowerSleep": false,
+        // Short memory doesn't cut the tabs' wait either (MemorySleep.swift).
+        "manifold.memorySleep": "never",
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
         // Extensions see every space's tabs (ExtensionSpaces.swift).

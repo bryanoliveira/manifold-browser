@@ -137,6 +137,11 @@ it does and what is left that only the fork does.
   the tabs' wait to ten minutes, so lighter animations on battery came with tabs sleeping twelve times sooner than a
   two-hour choice. Here the shorter wait has its own switch, Settings › Tabs › Sleep tabs sooner in Low Power Mode, off
   by default; on is upstream's rule (`LowPowerSleep.swift`, `Tests/low_power_sleep.py`).
+- **Short memory cuts the tabs' wait only if you say so.** When macOS says memory is short, upstream cuts the wait
+  to five minutes, and to nothing when it is critical, whatever was chosen. A Mac kept at the warning line by other
+  apps then slept every tab after five minutes with two hours chosen. Settings › Tabs › Sleep tabs sooner when
+  memory is short chooses when: At a warning (upstream's rule), When critical, or Never, Manifold's default
+  (`MemorySleep.swift`, `Tests/memory_sleep.py`).
 - **A pin is closed by a second click.** The first click on a pin's cross, or with the middle button, puts it down
   as upstream does. A second one, on the pin put down, unpins and closes it. Upstream drew no cross on a pin put
   down. A pin put down out of sight leaves you on the tab you're on. The same goes for pins drawn as rows
@@ -349,6 +354,8 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for pins sleeping (`PinSleep.swift`): one line in `awake(because:)` in `Sleep.swift`; its entry and switch beside
   the one above;
 - for the shorter wait in Low Power Mode (`LowPowerSleep.swift`): one line in `Browser.sleepAfter` in `Sleep.swift`;
+- for the wait when memory is short (`MemorySleep.swift`): the line in `watchForSleep` in `Sleep.swift` that answers
+  macOS's memory events, and its row in `SettingsIndex.swift` and `Settings.swift`;
   the Save power entry's detail, its own entry and its switch in `SettingsIndex.swift` and `Settings.swift`;
 - for a pin closed by a second click: `Browser.closeTab`, the guard on `leave` where a pin is put down in
   `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross, and the

@@ -13,6 +13,8 @@ import WebKit
 //              (NavMiddleClick.swift)
 //   "sleep-wait" how long tabs wait to sleep, Low Power Mode played
 //              (LowPowerSleep.swift)
+//   "memory"   macOS's word that memory is short played, with the choice of
+//              when tabs sleep for it (MemorySleep.swift)
 //   "shared"   every window's row and which of its pages it holds live, for
 //              One page in every window (SharedPages.swift)
 //   "extensions" how many tabs the extensions' record follows and holds
@@ -78,6 +80,17 @@ enum ForkBench {
                 else { Store.settings.removeObject(forKey: LowPowerSleep.key) }
             }
             return ["wait": Browser.sleepAfter, "lightMotion": Motion.light]
+        case "memory":
+            // macOS's word that memory is short played (`critical` or a
+            // warning), with the choice set first (`choice`; null unsets
+            // it), for Tests/memory_sleep.py (MemorySleep.swift).
+            guard Store.testing else { return ["error": "memory only works on a test run"] }
+            if request.keys.contains("choice") {
+                if let choice = request["choice"] as? String { Store.settings.set(choice, forKey: MemorySleep.key) }
+                else { Store.settings.removeObject(forKey: MemorySleep.key) }
+            }
+            if let critical = request["critical"] as? Bool { MemorySleep.pressed(browser, critical: critical) }
+            return ["choice": MemorySleep.chosen.rawValue]
         case "shared":
             return ["on": SharedPages.on, "windows": Browsers.all.enumerated().map { n, other -> [String: Any] in
                 let pictures = other.window.map { pictureCount(in: $0.contentView) } ?? 0

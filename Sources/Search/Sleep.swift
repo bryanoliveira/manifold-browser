@@ -106,7 +106,7 @@ extension Browser {
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let event = self.pressure?.data else { return }
-                self.sleepIdle(within: event.contains(.critical) ? 0 : 5 * 60)
+                MemorySleep.pressed(self, critical: event.contains(.critical))  // Manifold: when, chosen in Settings (MemorySleep.swift)
             }
         }
         source.resume()
