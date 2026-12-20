@@ -9,8 +9,6 @@ import WebKit
 //              which spaces have a button (SpaceStrip.swift)
 //   "move-profile" another profile's spaces offered, a tab moved there, and
 //              each tab's store (CrossProfileMove.swift)
-//   "nav-middle" where the middle button's catcher over Back or Forward is
-//              (NavMiddleClick.swift)
 //   "sleep-wait" how long tabs wait to sleep, Low Power Mode played
 //              (LowPowerSleep.swift)
 //   "memory"   macOS's word that memory is short played, with the choice of
@@ -58,18 +56,6 @@ enum ForkBench {
                   let space = Spaces.read().first(where: { $0.id == to }) else { return ["moved": false] }
             CrossProfileMove.move([tab], from: browser, to: space)
             return ["moved": true]
-        case "nav-middle":
-            // Where the catcher over Back (`back`: true) or Forward lies, as
-            // the bench's "hit" takes a point: from the window's top left
-            // (NavMiddleClick.swift).
-            func find(_ view: NSView?) -> NSView? {
-                guard let view else { return nil }
-                if view.identifier == NavMiddleClick.id(back: request["back"] as? Bool ?? true) { return view }
-                return view.subviews.lazy.compactMap(find).first
-            }
-            guard let window = browser.window, let view = find(window.contentView?.superview) else { return ["found": false] }
-            let rect = view.convert(view.bounds, to: nil)
-            return ["found": true, "x": rect.midX, "y": window.frame.height - rect.midY]
         case "sleep-wait":
             // How long a tab waits to sleep, with Low Power Mode played
             // (`lowPower`) and the switch set (`switch`; null unsets it), for
@@ -230,27 +216,6 @@ enum ForkBench {
                     "active": browser.active.map(Bench.short) ?? "", "blank": browser.active?.isBlank ?? false,
                     "open": browser.isOpen, "windows": Browsers.all.filter { $0.isOpen && !$0.isPopup }.count,
                     "tabs": browser.tabs.count]
-        case "fullscreen":
-            // Full screen as the profile switch sees it (FullScreenProfiles),
-            // with `on`; and, either way, the window each browser is in.
-            if let on = request["on"] as? Bool { FullScreenProfiles.pretend = on }
-            let id = { (window: NSWindow?) -> String in window.map { String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "" }
-            return ["pretend": FullScreenProfiles.pretend, "windows": Browsers.all.enumerated().map { n, other -> [String: Any] in
-                [
-                    "n": n + 1,
-                    "profile": Profiles.shared.profile(other.profileID).name,
-                    "window": id(other.window),
-                    "scene": other.inScene,
-                    "tucked": other.tucked,
-                    "front": other === Browsers.front,
-                    "inWindowMenu": !(other.window?.isExcludedFromWindowsMenu ?? true),
-                    // The window its page on show is drawn in, and the window
-                    // its own view is in: both its window once it has moved.
-                    "page": id(other.active?.built?.window),
-                    "view": id(other.window.flatMap { window in hosts(other, in: window.contentView) ? window : nil }),
-                    "tabs": other.tabs.map { $0.address?.absoluteString ?? "" },
-                ]
-            }]
         case "extensions":
             // What the extensions' record follows (ExtensionSpaces.swift).
             if #available(macOS 15.4, *) { return Extensions.shared.spacesStatus }

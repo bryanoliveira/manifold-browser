@@ -7,9 +7,10 @@ import SwiftUI
 // in the column and in the bar across the top alike — whether the connection
 // is private, and the few things that belong to the page (copy its address,
 // print it, its zoom, whether the blocker works there, whether it may play
-// sound by itself, whether its videos float out). Right-click › Site
-// Information… opens the same. It goes as soon as you type, when the
-// address is left, or when one of its lines is used.
+// sound by itself, whether its videos float out), and, with spaces on,
+// whether its sign-in is shared with the profile's signed-out spaces.
+// Right-click › Site Information… opens the same. It goes as soon as you
+// type, when the address is left, or when one of its lines is used.
 // From #56, whose bar it came with; the bar itself stayed out, since Search
 // has the column or the strip, never a second row over the page.
 
@@ -22,46 +23,112 @@ enum SiteCardPanel {
     private static var resign: Any?
 
     static var isShown: Bool { panel != nil }
+
+    /// Whether the card is up in `window`: the folded column holds itself
+    /// out while the card hangs from one of its squares (see Fold.holding).
+    static func isShown(in window: NSWindow?) -> Bool { panel?.parent === window }
+
     /// The tab the card that is up is about.
     private(set) static weak var shownTab: Tab?
 
     // MARK: - a pin's square
 
     /// A pin drawn as a square has no address to open, so the card hangs
-    /// from the square itself (idea 1081): each square on screen, by its tab.
-    private static let squares = NSMapTable<NSString, NSView>.strongToWeakObjects()
+    /// from the square itself (idea 1081): where each square is in its
+    /// window, from the top left, as the square last measured itself.
+    /// Kept as a place rather than as a view of the square's own: SwiftUI
+    /// let go of those views as it drew the squares again — for a pin
+    /// brought back at launch, the one you are on, or one put down — and
+    /// Site Information… did nothing on them (idea 1118).
+    private static var squares: [Tab.ID: (frame: CGRect, owner: UUID)] = [:]
+    /// Where each row is, the same way: only a tab's glance hangs from
+    /// one (PinPreview.swift, #1834). Kept apart from the squares, as
+    /// Site Information… on a row opens under its address instead.
+    private static var rows: [Tab.ID: (frame: CGRect, owner: UUID)] = [:]
+    /// What the card hangs from under a square: a view of no size to speak
+    /// of, never hit, moved onto the square each time.
+    private static var mark: NSView?
 
-    static func square(for id: Tab.ID) -> NSView? {
-        guard let view = squares.object(forKey: id.uuidString as NSString),
-              view.window != nil, !view.isHiddenOrHasHiddenAncestor else { return nil }
+    /// The square's place in `window`, made into a view the card can hang
+    /// from; nil when the square isn't drawn there.
+    static func square(for id: Tab.ID, in window: NSWindow?) -> NSView? {
+        spot(squares[id]?.frame, in: window)
+    }
+
+    /// A tab's square, or its row: what its glance hangs from.
+    static func pin(for id: Tab.ID, in window: NSWindow?) -> NSView? {
+        square(for: id, in: window) ?? spot(rows[id]?.frame, in: window)
+    }
+
+    private static func spot(_ frame: CGRect?, in window: NSWindow?) -> NSView? {
+        guard let window, let content = window.contentView, let frame,
+              frame.width > 0, frame.height > 0 else { return nil }
+        let rect = content.isFlipped ? frame
+            : CGRect(x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width, height: frame.height)
+        guard content.bounds.intersects(rect) else { return nil }
+        let view = mark ?? Spot()
+        mark = view
+        if view.superview !== content { view.removeFromSuperview(); content.addSubview(view) }
+        view.frame = rect
         return view
     }
 
-    /// Put behind a pin's square: where its card hangs from. Never hit, so
-    /// the square's clicks stay the square's.
-    struct Square: NSViewRepresentable {
+    /// Whether `id` has a square drawn somewhere to hang the card from.
+    static func hasSquare(_ id: Tab.ID) -> Bool { squares[id] != nil }
+
+    /// On a pin's square (or a tile of the column of icons): says where it
+    /// is, for its card. The map of every space's rows draws the squares
+    /// too, and leaves this out.
+    struct Square: ViewModifier {
         let id: Tab.ID
-        func makeNSView(context: Context) -> NSView {
-            let view = Spot()
-            squares.setObject(view, forKey: id.uuidString as NSString)
-            return view
+        /// Off for a square only drawn, as another space's are.
+        var on = true
+        /// A pinned row rather than a square.
+        var row = false
+        @State private var me = UUID()
+        @State private var frame = CGRect.zero
+
+        private func put(_ id: Tab.ID, _ place: (frame: CGRect, owner: UUID)?) {
+            if row { rows[id] = place } else { squares[id] = place }
         }
-        func updateNSView(_ view: NSView, context: Context) {
-            squares.setObject(view, forKey: id.uuidString as NSString)
+
+        private func placed(_ id: Tab.ID) -> (frame: CGRect, owner: UUID)? {
+            row ? rows[id] : squares[id]
         }
-        private final class Spot: NSView {
-            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func body(content: Content) -> some View {
+            content
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { now in
+                    frame = now
+                    if on { put(id, (now, me)) }
+                }
+                .onChange(of: on) { _, on in
+                    if on { put(id, (frame, me)) } else if placed(id)?.owner == me { put(id, nil) }
+                }
+                // Another tab come into this square (Browser.rowKey).
+                .onChange(of: id) { was, now in
+                    if on, let seen = placed(was), seen.owner == me {
+                        put(was, nil)
+                        put(now, seen)
+                    }
+                }
+                .onDisappear { if placed(id)?.owner == me { put(id, nil) } }
         }
+    }
+
+    private final class Spot: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
     /// The card under a pin's square, from its menu's Site Information…;
     /// a click anywhere but the card puts it away, as the address bar's
     /// button's does.
-    static func show(for tab: Tab, in browser: Browser, square: NSView) {
+    static func show(for tab: Tab, in browser: Browser) {
         // After the edit any other tab had is let go of (follow hides the
-        // card as an edit ends), so this card isn't put away with it.
+        // card as an edit ends), so this card isn't put away with it; and
+        // where the square is once picking it has settled.
         DispatchQueue.main.async {
-            guard square.window != nil else { return }
+            guard let square = square(for: tab.id, in: browser.window) else { return }
             toggle(for: tab, in: browser, under: square, button: square)
         }
     }
@@ -157,9 +224,11 @@ enum SiteCardPanel {
     private static var follower: Timer?
     private static func keepUnder(_ browser: Browser) {
         follower?.invalidate()
-        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] _ in
+        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] timer in
             MainActor.assumeIsolated {
-                guard let browser, let panel, let field = field(in: browser), let spot = spot(of: field) else { return }
+                // With the browser or the card gone there is nothing left to follow.
+                guard let browser, panel != nil else { return timer.invalidate() }
+                guard let panel, let field = field(in: browser), let spot = spot(of: field) else { return }
                 let (origin, _) = placement(panel.frame.size, under: spot, on: field.window?.screen)
                 if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
             }
@@ -170,9 +239,12 @@ enum SiteCardPanel {
     /// for a tab too near the bottom of the screen to have the room. Only
     /// ever beside the field: pushed up onto it, the card covered the
     /// address being edited, and what was typed there with it. True when
-    /// it is over the field.
-    private static func placement(_ size: NSSize, under spot: NSRect, on screen: NSScreen?) -> (NSPoint, Bool) {
-        var origin = NSPoint(x: spot.minX - 12, y: spot.minY - 12 - size.height)
+    /// it is over the field. `trailing`: its right edge lined up with the
+    /// spot's instead, for the address bar across the top, as wide as a
+    /// row of tabs, whose Site Settings button is at its right end: the
+    /// card came up under the bar's left end, far from it (#1967).
+    static func placement(_ size: NSSize, under spot: NSRect, on screen: NSScreen?, trailing: Bool = false) -> (NSPoint, Bool) {
+        var origin = NSPoint(x: trailing ? spot.maxX - size.width : spot.minX - 12, y: spot.minY - 12 - size.height)
         var above = false
         if let screen = screen?.visibleFrame {
             origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - size.width - 8)
@@ -187,10 +259,11 @@ enum SiteCardPanel {
     /// From a button of its own, the address bar's (AddressLine.swift): the
     /// card under `line`, or put away if it is up. There is no edit to end
     /// it there, so a click anywhere but the card, or the button again,
-    /// puts it away.
-    static func toggle(for tab: Tab, in browser: Browser, under line: NSView, button: NSView) {
+    /// puts it away. `trailing`: lined up with the line's right end, where
+    /// the button is (#1967).
+    static func toggle(for tab: Tab, in browser: Browser, under line: NSView, button: NSView, trailing: Bool = false) {
         guard !isShown else { return hide() }
-        show(for: tab, in: browser, under: line)
+        show(for: tab, in: browser, under: line, trailing: trailing)
         clicks = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak button] event in
             MainActor.assumeIsolated {
                 // The button's own click toggles it; the card's is the card's.
@@ -203,7 +276,7 @@ enum SiteCardPanel {
     private static var clicks: Any?
 
     /// Under `field`, the tab's address, in `browser`'s window.
-    private static func show(for tab: Tab, in browser: Browser, under field: NSView) {
+    private static func show(for tab: Tab, in browser: Browser, under field: NSView, trailing: Bool = false) {
         guard let window = field.window else { return }
         hide()
         shownTab = tab
@@ -237,16 +310,17 @@ enum SiteCardPanel {
         panel.hasShadow = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = true
-        let (origin, above) = placement(size, under: window.convertToScreen(field.convert(field.bounds, to: nil)), on: window.screen)
+        let (origin, above) = placement(size, under: window.convertToScreen(field.convert(field.bounds, to: nil)), on: window.screen, trailing: trailing)
         panel.setFrameOrigin(origin)
         window.addChildWindow(panel, ordered: .above)
         // Its size follows the card, keeping the edge nearest the address
-        // where it is.
+        // where it is, and the right one when it is lined up there.
         host.onResize = { [weak panel] fitted in
             guard let panel, fitted.width > 0, fitted.height > 0,
                   panel.frame.size != fitted else { return }
             var frame = panel.frame
             if !above { frame.origin.y += frame.height - fitted.height }
+            if trailing { frame.origin.x += frame.width - fitted.width }
             frame.size = fitted
             panel.setFrame(frame, display: true)
         }
@@ -369,16 +443,21 @@ struct SiteCard: View {
                 Row(safety.title, submenu: true) { deeper = true }
             }
             Row("Copy Address", keys: ShortcutStore.shared.key(for: "tabs.copyAddress")?.display ?? "") { after { browser.copyAddress() } }
+            Row("Share…", keys: ShortcutStore.shared.key(for: "file.share")?.display ?? "") { after { browser.share(tab, atPointer: true) } }
             Separator()
             Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
             zoom
             blocker
+            signIns
             if let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 Row("Site Permissions", submenu: true) { showingPermissions = true }
             }
             sound
             grounded
             darken
+            if DevMode.host(of: tab.pageAddress) != nil {
+                Developer(tab: tab)
+            }
             if prefs.keepsSitesAwake, tab.awakeHost != nil {
                 HStack(spacing: 0) {
                     Text("Keep This Site Awake").font(MenuMetrics.font)
@@ -445,12 +524,13 @@ struct SiteCard: View {
     }
 
     /// Whether the site's videos float out on their own (see Grounded).
-    /// Only on a site they would float from, with one of Settings › General's
+    /// Only on a streaming site, or one playing a video now (they float
+    /// from any site since idea 1248), with one of Settings › General's
     /// Float the video switches on, and not in a private tab.
     @ViewBuilder private var grounded: some View {
         if !tab.shy, browser.prefs.floatsOnLeave || browser.prefs.floatsAway,
            let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
-           Players.knows(url), let host = url.host() {
+           Players.knows(url) || tab.playingVideo || tab.noisy, let host = url.host() {
             Ground(host: host)
         }
     }
@@ -482,11 +562,75 @@ struct SiteCard: View {
         return browser.curtain.host(of: url)
     }
 
+    /// Sharing this site's sign-in with the profile's signed-out spaces
+    /// (SharedSignIns.swift). Only when spaces are on and one has its own
+    /// cookies: with every space signed in alike there is nothing to share
+    /// into, and a private tab remembers nothing.
+    @ViewBuilder private var signIns: some View {
+        if !tab.shy, browser.prefs.usesSpaces, browser.spaces.count > 1,
+           browser.spaces.contains(where: { Spaces.ownsStore($0.id) }),
+           let site = SharedSignIns.site(of: tab.pageAddress) {
+            ShareSignIn(site: site, browser: browser, tab: tab)
+        }
+    }
+
+    /// Its line: on, this site's sign-in is kept in step with every space's;
+    /// off, it is this space's alone. Turning it on takes the sign-in in
+    /// front, or the first one another space has, and writes it to the rest.
+    private struct ShareSignIn: View {
+        let site: String
+        let browser: Browser
+        let tab: Tab
+        @State private var on: Bool
+
+        init(site: String, browser: Browser, tab: Tab) {
+            self.site = site
+            self.browser = browser
+            self.tab = tab
+            _on = State(initialValue: SharedSignIns.isShared(site, of: browser.profileID))
+        }
+
+        var body: some View {
+            HStack(spacing: 0) {
+                Text("Share This Sign-In")
+                    .font(MenuMetrics.font)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .fixedSize()
+                Spacer(minLength: 24)
+                Switch(on: Binding(
+                    get: { on },
+                    set: { value in
+                        if value {
+                            on = true
+                            SharedSignIns.share(site, from: tab.store, profile: browser.profileID)
+                        } else {
+                            SharedSignIns.askToUnshare(site, of: browser.profileID,
+                                                       preferring: browser.spaceID)
+                        }
+                    }
+                ))
+            }
+            .padding(.leading, MenuMetrics.text)
+            .padding(.trailing, MenuMetrics.trailing)
+            .frame(height: MenuMetrics.row)
+            .help("Signed-out spaces will use this site's sign-in. Signing in or out here changes it everywhere. Storage other than cookies stays in each space.")
+            .onReceive(NotificationCenter.default.publisher(for: SharedSignIns.changed)) { note in
+                guard (note.object as? UUID) == browser.profileID else { return }
+                on = SharedSignIns.isShared(site, of: browser.profileID)
+            }
+            .onChange(of: site) { _, site in
+                on = SharedSignIns.isShared(site, of: browser.profileID)
+            }
+        }
+    }
+
     /// Whether the site may play sound by itself (see Autoplay), a switch at
     /// the end of its line. Not in a private tab, which remembers nothing,
-    /// nor with Settings › Videos wait for a click on, which lets no site.
+    /// and only under Settings › Auto-play's Stop Media with Sound: Never
+    /// lets no site play, and Allow All lets every one.
     @ViewBuilder private var sound: some View {
         if !tab.shy, !Store.settings.bool(forKey: Preferences.waitsKey),
+           !Store.settings.bool(forKey: Preferences.soundKey),
            let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
            let host = url.host() {
             Sound(host: host)
@@ -582,7 +726,8 @@ struct SiteCard: View {
             .frame(height: MenuMetrics.row)
             .help("Turn off here if the site breaks; the page reloads")
             .onChange(of: on) { _, value in
-                Shield.shared.pause(host, !value)
+                if value { Shield.shared.resumeBlocking(on: host) }
+                else { Shield.shared.pause(host, true) }
                 reload()
             }
         }
@@ -638,6 +783,56 @@ struct SiteCard: View {
             .padding(.leading, MenuMetrics.text)
             .padding(.trailing, MenuMetrics.trailing)
             .frame(height: MenuMetrics.row)
+        }
+    }
+
+    /// Developer Mode for the site (DevMode.swift): its bar over the page,
+    /// at once.
+    private struct Developer: View {
+        @ObservedObject var tab: Tab
+        @ObservedObject private var mode = DevMode.shared
+
+        var body: some View {
+            developer
+            if mode.offersReach(tab.pageAddress, shy: tab.shy) { reach }
+        }
+
+        /// The site's requests to a server on this Mac (LocalServers.swift).
+        private var reach: some View {
+            HStack(spacing: 0) {
+                Text("Reach Servers on This Mac")
+                    .font(MenuMetrics.font)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .fixedSize()
+                Spacer(minLength: 24)
+                Switch(on: Binding(get: { mode.reachesLocal(tab.pageAddress, shy: tab.shy) }, set: { mode.setReachesLocal($0, for: tab) }))
+            }
+            .padding(.leading, MenuMetrics.text)
+            .padding(.trailing, MenuMetrics.trailing)
+            .frame(height: MenuMetrics.row)
+            .help("Lets this site talk to servers running on your Mac, at localhost or 127.0.0.1. Turn it on only for a site you trust; the page reloads")
+        }
+
+        private var developer: some View {
+            HStack(spacing: 0) {
+                Text("Developer Mode")
+                    .font(MenuMetrics.font)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .fixedSize()
+                Spacer(minLength: 24)
+                if let keys = ShortcutStore.shared.key(for: "view.developerMode")?.display {
+                    Text(keys)
+                        .font(MenuMetrics.font)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                        .fixedSize()
+                        .padding(.trailing, 8)
+                }
+                Switch(on: Binding(get: { mode.isOn(tab) }, set: { mode.set($0, for: tab.pageAddress, shy: tab.shy) }))
+            }
+            .padding(.leading, MenuMetrics.text)
+            .padding(.trailing, MenuMetrics.trailing)
+            .frame(height: MenuMetrics.row)
+            .help("The page's whole address and quick tools: Web Inspector, reload ignoring cache, cache off")
         }
     }
 
@@ -904,10 +1099,12 @@ extension Browser {
     /// address to open, and its own click goes back to its page: the card
     /// hangs from the square instead.
     func showSiteInformation(_ tab: Tab) {
-        if activeID != tab.id { select(tab) }
-        if tab.pin != nil, let square = SiteCardPanel.square(for: tab.id) {
+        if activeID != tab.id { select(tab, taking: true) }
+        // The column of icons has no address in a tile either: the card
+        // hangs from the tile, as from a square.
+        if tab.pin != nil || prefs.iconColumn || prefs.iconsOpened, SiteCardPanel.hasSquare(tab.id) {
             if editingTab != nil { cancelTabEdit() }
-            SiteCardPanel.show(for: tab, in: self, square: square)
+            SiteCardPanel.show(for: tab, in: self)
         } else {
             beginTabEdit(tab, card: true)
         }

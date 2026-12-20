@@ -166,6 +166,46 @@ enum ExtensionPageScript {
 
     nonisolated static let movedMarker = "search: the page has moved on"
 
+    // MARK: - its address, as Chrome gives it (#1727)
+
+    /// In the page's own world, every frame, ahead of its scripts: a script
+    /// element's `src` that WebKit masks (webkit-masked-url://hidden/) is
+    /// asked of the extension that wrote it, by an event on the element; its
+    /// content-script world answers with the address only for its own
+    /// script element whose file the page already has (see the shim, by
+    /// "search-extension-address"). Anything else reads as before. Nil while
+    /// no loaded extension makes a file web-accessible: nothing to answer.
+    static func unmask(for owner: Extensions) -> String? {
+        guard owner.contexts.values.contains(where: {
+            !($0.webExtension.manifest["web_accessible_resources"] as? [Any] ?? []).isEmpty
+        }) else { return nil }
+        return unmaskSource
+    }
+
+    nonisolated static let unmaskSource = """
+    (() => {
+      const Script = window.HTMLScriptElement;
+      const d = Script && Object.getOwnPropertyDescriptor(Script.prototype, "src");
+      if (!d || !d.get || !d.configurable) return;
+      const apply = Reflect.apply, read = d.get, Ask = Event, target = EventTarget.prototype;
+      const dispatch = target.dispatchEvent, listen = target.addEventListener, unlisten = target.removeEventListener;
+      const prefix = String.prototype.startsWith;
+      const getter = Object.getOwnPropertyDescriptor({
+        get src() {
+          const value = apply(read, this, []);
+          if (typeof value !== "string" || !apply(prefix, value, ["webkit-masked-url:"])) return value;
+          let address = null;
+          const hear = (event) => { if (typeof event.detail === "string") address = event.detail; };
+          apply(listen, this, ["search-extension-address-is", hear]);
+          try { apply(dispatch, this, [new Ask("search-extension-address")]); } catch (e) {}
+          apply(unlisten, this, ["search-extension-address-is", hear]);
+          return address || value;
+        },
+      }, "src").get;
+      Object.defineProperty(Script.prototype, "src", { configurable: true, enumerable: d.enumerable, get: getter, set: d.set });
+    })();
+    """
+
     // MARK: - the handler
 
     /// One per extension, in its content-script world (attached beside
@@ -198,7 +238,7 @@ enum ExtensionPageScript {
                     let ran = try await ExtensionPageScript.run(path: path, token: token, from: message, extension: id)
                     replyHandler(["ran": ran], nil)
                 } catch {
-                    Extensions.shared.noteError("page script \(String(path.prefix(200))) not run — \(error.localizedDescription)", for: id)
+                    Extensions.owner(of: message.webView)?.noteError("page script \(String(path.prefix(200))) not run — \(error.localizedDescription)", for: id)
                     replyHandler(["ran": false], nil)
                 }
             }
@@ -208,10 +248,10 @@ enum ExtensionPageScript {
     // MARK: - running it
 
     static func run(path: String, token: String, from message: WKScriptMessage, extension id: String) async throws -> Bool {
-        guard let context = Extensions.shared.contexts[id], context.isLoaded else { throw Refused(why: "the extension isn't loaded") }
+        guard let owner = Extensions.owner(of: message.webView), let context = owner.contexts[id], context.isLoaded else { throw Refused(why: "the extension isn't loaded") }
         guard message.frameInfo.isMainFrame else { throw Refused(why: "only a tab's top frame is supported") }
         guard let web = message.webView,
-              let tab = Browsers.all.lazy.flatMap({ $0.tabs }).first(where: { $0.built === web }) else {
+              let tab = owner.browsers.lazy.flatMap({ $0.tabs }).first(where: { $0.built === web }) else {
             throw Refused(why: "not asked from a tab")
         }
         guard !tab.shy || context.hasAccessToPrivateData else { throw Refused(why: "it isn't let into private tabs") }
@@ -241,7 +281,7 @@ enum ExtensionPageScript {
         guard accessible(relative, to: page, manifest: manifest) else {
             throw Refused(why: "not among the manifest's web_accessible_resources for this site")
         }
-        guard let url = file(relative, in: Extensions.folder(for: id)),
+        guard let url = file(relative, in: owner.package(id)),
               let source = try? String(contentsOf: url, encoding: .utf8) else { throw Refused(why: "no such file in the extension") }
         // Without a user gesture: a page given one could open windows and
         // play sound as though you had clicked.

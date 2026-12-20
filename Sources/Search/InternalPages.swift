@@ -115,6 +115,26 @@ extension View {
     func listHeight(_ cap: CGFloat) -> some View { modifier(ListHeight(cap: cap)) }
 }
 
+struct OwnPageScale: ViewModifier {
+    let zoom: CGFloat
+
+    func body(content: Content) -> some View {
+        GeometryReader { geometry in
+            content
+                .scaleEffect(zoom, anchor: .topLeading)
+                .frame(width: geometry.size.width / zoom,
+                       height: geometry.size.height / zoom,
+                       alignment: .topLeading)
+        }
+    }
+}
+
+extension View {
+    func ownPageScale(_ zoom: CGFloat) -> some View {
+        modifier(OwnPageScale(zoom: zoom))
+    }
+}
+
 /// One of Search's own pages, where a web page would be: on the stage, on
 /// its card when pages are cards, in either pane of a pair.
 struct InternalPageView: View {
@@ -122,9 +142,11 @@ struct InternalPageView: View {
     @ObservedObject var tab: Tab
     let page: InternalPage
     var corner: CGFloat = 0
+    var squareTop = false
 
     var body: some View {
         content
+            .ownPageScale(tab.zoom)
             .environment(\.asTab, true)
             // In English, as the words are: symbols the Mac draws per
             // language (textformat.size) came out as 大小 for someone whose
@@ -141,12 +163,14 @@ struct InternalPageView: View {
             // 833). Held to the pane, from its leading edge, and cut there.
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .background(Palette.ground)
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .clipShape(Metrics.cardOutline(corner, squareTop: squareTop))
             // In a pair, a click on this page makes it the one with the keys,
             // as a click on a web page does (see PageView.onKeys).
             .simultaneousGesture(TapGesture().onEnded {
                 if browser.activeID != tab.id, browser.split(for: tab) != nil { browser.focusPane(tab) }
             })
+            .onAppear { OwnPageWheel.began() }
+            .onDisappear { OwnPageWheel.ended() }
             .transition(.opacity)
     }
 
@@ -154,7 +178,7 @@ struct InternalPageView: View {
     private var content: some View {
         switch page.kind {
         case .settings:
-            SettingsPanel(browser: browser, prefs: browser.prefs, asked: page.detail)
+            SettingsPanel(browser: browser, prefs: browser.prefs, asked: page.detail, tabID: tab.id)
         case .history:
             HistoryPanel(browser: browser)
         case .downloads:
@@ -178,5 +202,35 @@ struct InternalPageView: View {
         case .notes:
             ReleaseNotesPanel { browser.putAway(.notes) }
         }
+    }
+}
+
+@MainActor
+enum OwnPageWheel {
+    private static var depth = 0
+    private static var monitor: Any?
+
+    static func began() {
+        depth += 1
+        guard depth == 1, monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { event in
+            guard let browser = Browsers.all.first(where: { $0.window === event.window }),
+                  browser.handlesOwnPageZoom
+            else { return event }
+            if event.type == .magnify {
+                browser.zoom(by: 1 + event.magnification)
+                return nil
+            }
+            guard let factor = WheelZoom.factor(event.wheel, on: Shared.prefs.wheelZoom) else { return event }
+            browser.zoom(by: factor)
+            return nil
+        }
+    }
+
+    static func ended() {
+        depth = max(0, depth - 1)
+        guard depth == 0, let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
     }
 }

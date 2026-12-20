@@ -26,8 +26,7 @@ struct ThemesPage: View {
         VStack(alignment: .leading, spacing: 16) {
             mock
 
-            // A pop-up where the six segments (~488 pt, which don't
-            // shrink) would run off the card. By the preview's width (see
+            // A pop-up where the four segments would run off the card. By the preview's width (see
             // mock): the segments' ideal width counts each as the widest.
             Group {
                 if width >= 470 {
@@ -41,20 +40,6 @@ struct ThemesPage: View {
             case .off:
                 Text("The blank tab stays plain.")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
-            case .wall:
-                grid(HomeTheme.walls.map { theme in
-                    card(theme.title, on: prefs.homeTheme == theme, preview: preview(theme)) { prefs.homeTheme = theme }
-                })
-            case .stickers:
-                grid(StickerPack.allCases.map { pack in
-                    var t = prefs.homeTuning
-                    t.pack = pack
-                    return card(pack.title, on: prefs.homeTheme == .stickers && prefs.homeTuning.pack == pack,
-                                preview: preview(.stickers, t)) {
-                        prefs.homeTuning.pack = pack
-                        prefs.homeTheme = .stickers
-                    }
-                })
             case .solid:
                 solid
             case .gradient:
@@ -63,14 +48,9 @@ struct ThemesPage: View {
                 image
             }
 
-            if family == .wall || family == .stickers {
-                Toggle("Shuffle: a different one each day", isOn: $prefs.homeShuffle)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 12))
-            }
-
             if family != .off && (family != .image || HomeBackground.load(prefs.homeThemeImage) != nil) {
                 sliders
+                behindSwitch
             }
         }
     }
@@ -94,15 +74,9 @@ struct ThemesPage: View {
         return ZStack {
             Palette.ground
             if prefs.homeTheme != .off {
-                HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage,
-                               shuffle: prefs.homeShuffle)
+                HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage)
             }
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Palette.ground)
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-                .overlay(Text("Search or enter address")
-                    .font(.system(size: 11)).foregroundStyle(Palette.muted))
-                .frame(width: 220, height: 30)
+            field(in: size, side: side)
             tabs(side: side, right: right)
         }
         .frame(maxWidth: size.width) // Narrower where the page is
@@ -117,9 +91,32 @@ struct ThemesPage: View {
         .accessibilityHidden(true)
     }
 
+    /// The blank tab's field in small, on the same glass as the real one and
+    /// placed, sized and cleared as the Field line has it, so a picture can be
+    /// fitted around it here.
+    private func field(in size: CGSize, side: Bool) -> some View {
+        let t = HomeBackground.behind(prefs) ? prefs.homeTuning : HomeTuning()
+        let s = t.fieldSize.scale
+        let shape = RoundedRectangle(cornerRadius: 9 * s, style: .continuous)
+        // The real field's Upper is 24% down the page, under the tab bar when there is one.
+        let bar: CGFloat = side ? 0 : 26
+        let upper = t.fieldPosition == .upper
+        return shape.fill(Palette.ground.opacity(1 - t.fieldClarity * 0.7))
+            .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
+            .overlay(Text("Search or enter address")
+                .font(.system(size: 11 * s)).foregroundStyle(Palette.muted))
+            .frame(width: 220 * s, height: 30 * s)
+            .padding(.top, upper ? bar + (size.height - bar) * 0.24 : 0)
+            .frame(maxHeight: .infinity, alignment: upper ? .top : .center)
+            .animation(Motion.quick, value: t)
+    }
+
     @ViewBuilder
     private func tabs(side: Bool, right: Bool) -> some View {
         let bar = RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.muted.opacity(0.35))
+        let fill = prefs.homeThemeBehindSidebar
+            ? Palette.ground.opacity(HomeBackground.chromeTint)
+            : Palette.ground
         if side {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(0..<4, id: \.self) { _ in bar.frame(height: 8) }
@@ -128,7 +125,10 @@ struct ThemesPage: View {
             .padding(10)
             .frame(width: 70)
             .frame(maxHeight: .infinity)
-            .background(Palette.ground.opacity(0.55))
+            .background(fill)
+            .overlay(alignment: right ? .leading : .trailing) {
+                Rectangle().fill(Palette.hairline).frame(width: 1)
+            }
             .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
         } else {
             HStack(spacing: 6) {
@@ -138,7 +138,10 @@ struct ThemesPage: View {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .frame(maxWidth: .infinity)
-            .background(Palette.ground.opacity(0.55))
+            .background(fill)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+            }
             .frame(maxHeight: .infinity, alignment: .top)
         }
     }
@@ -282,17 +285,55 @@ struct ThemesPage: View {
             ThemeSlider(title: "Intensity", value: prefs.homeTuning.intensity * 100, range: 0...100, unit: "%") {
                 prefs.homeTuning.intensity = $0 / 100
             }
-            if prefs.homeTheme == .stickers {
-                ThemeSlider(title: "Density", value: prefs.homeTuning.density * 100, range: 0...100, unit: "%") {
-                    prefs.homeTuning.density = $0 / 100
-                }
-            }
-            if prefs.homeTheme == .stickers {
-                ThemeSlider(title: "Scale", value: prefs.homeTuning.scale * 100, range: 0...100, unit: "%") {
-                    prefs.homeTuning.scale = $0 / 100
-                }
-            }
+            fieldLine
         }
+    }
+
+    /// Where the blank tab's field stands, how big it is and how much of the
+    /// picture shows through it, on one line: Settings rows are capped (#2398).
+    /// Lined up under Intensity, its controls where that slider starts.
+    private var fieldLine: some View {
+        HStack(spacing: 10) {
+            Text("Field")
+                .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                .frame(width: 64, alignment: .leading)
+            Picker("Field position", selection: $prefs.homeTuning.fieldPosition) {
+                Text("Centre").tag(FieldPosition.centre)
+                Text("Upper").tag(FieldPosition.upper)
+            }
+            .help("Where the field stands on a blank tab")
+            Picker("Field size", selection: $prefs.homeTuning.fieldSize) {
+                Text("S").tag(FieldSize.small).accessibilityLabel("Small")
+                Text("M").tag(FieldSize.medium).accessibilityLabel("Medium")
+                Text("L").tag(FieldSize.large).accessibilityLabel("Large")
+            }
+            .help("The field's size")
+            ThemeSlider(title: "Field transparency", value: prefs.homeTuning.fieldClarity * 100, range: 0...100,
+                        unit: "%", showsTitle: false) {
+                prefs.homeTuning.fieldClarity = $0 / 100
+            }
+            .help("How much of the background shows through the field")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var behindSwitch: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Show behind the tabs")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink)
+                Text("Extends the background behind the sidebar or tab bar on a blank tab.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 8)
+            Switch(on: $prefs.homeThemeBehindSidebar)
+        }
+        .frame(maxWidth: 480)
+        .padding(.top, 2)
     }
 }
 
@@ -303,20 +344,25 @@ private struct ThemeSlider: View {
     let value: Double
     let range: ClosedRange<Double>
     let unit: String
+    /// Off where a line already names what it sets (the Field line).
+    var showsTitle = true
     let commit: (Double) -> Void
     @State private var held: Double?
 
     var body: some View {
         HStack(spacing: 10) {
-            Text(title)
-                .font(.system(size: 12)).foregroundStyle(Palette.muted)
-                .frame(width: 64, alignment: .leading)
+            if showsTitle {
+                Text(title)
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .frame(width: 64, alignment: .leading)
+            }
             Slider(value: Binding(get: { held ?? value }, set: { held = $0 }), in: range) { editing in
                 if !editing, let done = held {
                     commit(done)
                     held = nil
                 }
             }
+            .accessibilityLabel(title)
             Text("\(Int((held ?? value).rounded()))\(unit)")
                 .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.muted)
                 .frame(width: 40, alignment: .trailing)

@@ -20,6 +20,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
     /// pages up when it changes.
     static let contactsOn = "window.__officeContacts = true;"
     static func contacts(_ on: Bool) -> String { "window.__officeContacts = \(on);" }
+    /// Cards and addresses saved in Search is on (Prefs.fillsCards): the
+    /// form script looks at boxes for a card (CardRelay.core). Off, it
+    /// doesn't, and costs the pages nothing.
+    @MainActor static var cards = false
 
     weak var tab: Tab?
 
@@ -31,35 +35,112 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
               let kind = body["kind"] as? String
         else { return }
         MainActor.assumeIsolated {
-            // A frame only ever says where the caret is, and only a frame of
-            // the page's own origin (the script runs in no other). Anything
-            // else from a frame — a sign-in sent, a full screen — is not its
-            // to say, and is dropped.
+            // A frame only ever says where the caret is: same-origin frames
+            // (which also report codeBlur) or cross-origin same-site https
+            // frames for sign-in boxes (#2320, e.g. idmsa.apple.com inside
+            // appstoreconnect.apple.com). Anything else from a frame — a
+            // sign-in sent, a full screen — is dropped.
+            let isSameOriginFrame: Bool
             if !message.frameInfo.isMainFrame {
-                guard kind == "focus", Self.sameOrigin(message.frameInfo.securityOrigin, as: tab?.pageAddress) else { return }
+                isSameOriginFrame = Self.sameOrigin(message.frameInfo.securityOrigin, as: tab?.pageAddress)
+                if !isSameOriginFrame {
+                    guard kind == "focus",
+                          Self.sameSiteFrame(scheme: message.frameInfo.securityOrigin.protocol,
+                                             host: message.frameInfo.securityOrigin.host,
+                                             as: tab?.pageAddress,
+                                             ancestors: body["ancestors"] as? [String]) else { return }
+                } else {
+                    guard kind == "focus" || kind == "codeBlur" else { return }
+                }
+            } else {
+                isSameOriginFrame = true
             }
             switch kind {
+            case "codeBlur":
+                if let tab, let web = message.webView, web === tab.built, let old = body["field"] as? String,
+                   old == tab.codeFieldID {
+                    tab.codeFieldID = nil
+                    tab.built?.clearMessageCodeHint()
+                }
+            case "navigationKey":
+                guard message.frameInfo.isMainFrame, let key = body["key"] as? String,
+                      let page = message.webView as? PageView, tab?.built === page,
+                      body["revision"] as? Int == page.navigationRevision,
+                      let browser = ModernKeys.browser(for: page),
+                      let binding = ModernKeys.binding(for: key, in: browser) else { return }
+                binding.run(browser)
+            case "cardSent":
+                // A form went out from the page with a card typed in, or a
+                // payment frame's card may be (Tab.cardSent asks it).
+                tab?.cardSent(body["card"] as? [String: Any])
             case "form":
                 tab?.foundSignIn()
             case "submit":
-                tab?.sentSignIn(
+                guard let tab, let web = message.webView, tab.built === web,
+                      Self.sameOrigin(message.frameInfo.securityOrigin, as: tab.pageAddress) else { return }
+                tab.sentSignIn(
                     user: body["user"] as? String ?? "",
-                    password: body["password"] as? String ?? ""
+                    password: body["password"] as? String ?? "",
+                    updateOnly: body["updateOnly"] as? Bool == true,
+                    newPassword: body["newPassword"] as? Bool == true
                 )
             case "name":
-                tab?.gaveName(body["user"] as? String ?? "")
+                guard let tab, let web = message.webView, tab.built === web,
+                      Self.sameOrigin(message.frameInfo.securityOrigin, as: tab.pageAddress) else { return }
+                tab.gaveName(body["user"] as? String ?? "")
             case "settled":
                 tab?.settleSignIn(navigated: false)
+            case "frameMoved":
+                guard message.frameInfo.isMainFrame,
+                      let box = body["box"] as? [String: Double],
+                      let x = box["x"], let y = box["y"] else { return }
+                tab?.signInFrameMoved(CGPoint(x: x, y: y))
             case "focus":
+                // A cross-origin same-site sign-in frame: never touches
+                // contacts, cards or Messages code hints; its box is offset
+                // by the main frame's frameBox() (#2320).
+                if !isSameOriginFrame {
+                    guard body["card"] == nil, body["contact"] == nil else { return }
+                    tab?.signInFrameFocus(message.frameInfo, body: body)
+                    break
+                }
+                // Revoke the native text hint even if the card provider below
+                // owns this focus change. Messages from a retired view do not count.
+                if let tab, let web = message.webView, web === tab.built {
+                    let sameSite = Self.sameOrigin(message.frameInfo.securityOrigin, as: tab.committed)
+                    tab.codeFieldID = sameSite && web.hasOnlySecureContent ? body["codeFieldID"] as? String : nil
+                    tab.onCodeFocus?(tab, message.frameInfo, tab.codeFieldID)
+                }
                 // Set only when it changes: every assignment to a published
                 // value redraws whatever watches the tab, same value or not.
                 let typing = body["typing"] as? Bool ?? false
                 if tab?.typing != typing { tab?.typing = typing }
+                // The caret is inside a cross-origin same-site sign-in frame:
+                // the main frame's "nothing here" about the <iframe> element
+                // must not dismiss the child frame's account list.
+                if !(body["rect"] is [String: Double]),
+                   body["inChildFrame"] as? Bool == true,
+                   tab?.signInFrameFocused == true {
+                    break
+                }
+                tab?.signInFrameLeft()
                 // Which sign-in box the caret is in, and where it sits on the
                 // page — so a list of accounts can hang from it.
                 // A box of a name and password, or one the page marks for
                 // passkeys alone ("webauthn"), which takes no password.
                 tab?.fieldFrameHost = message.frameInfo.isMainFrame ? nil : message.frameInfo.securityOrigin.host
+                // The page's own word: the box with the caret is here, not in
+                // a payment frame of another origin (CardRelay).
+                let card = body["card"] as? String
+                if body["rect"] is [String: Double] || card != nil { tab?.cardFrameLeft() }
+                // A payment frame has the caret: the page's "nothing here"
+                // is about the frame's element, and isn't heard.
+                if !(body["rect"] is [String: Double]), tab?.cardFrameFocused == true {
+                    let typing = body["typing"] as? Bool ?? false
+                    if tab?.typing != typing { tab?.typing = typing }
+                    break
+                }
+                tab?.fieldFrame = card != nil ? message.frameInfo : nil
                 if let rect = body["rect"] as? [String: Double],
                    let x = rect["x"], let y = rect["y"], let w = rect["w"], let h = rect["h"] {
                     // `wide`: a box that is clearly a sign-in's, offered the
@@ -69,19 +150,27 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                     // `wide` then means it says so, rather than a guess.
                     // A box for a detail of your own: what hangs from it is
                     // your card in Contacts, not an account.
+                    let generation = message.frameInfo.isMainFrame && message.webView === tab?.built &&
+                        Self.sameOrigin(message.frameInfo.securityOrigin, as: tab?.pageAddress)
+                        ? body["generate"] as? String : nil
                     tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h), passwords: body["passwords"] as? Bool ?? true,
                                       name: body["name"] as? Bool ?? false, wide: body["wide"] as? Bool ?? true,
                                       code: body["code"] as? Bool ?? false,
-                                      fill: (body["contact"] as? String).map { .contact($0, box: body["box"] as? Int ?? 0) })
+                                      typed: body["typed"] as? String ?? "",
+                                      fill: generation.map { .generate($0, needsAccount: body["needsAccount"] as? Bool == true) }
+                                        ?? card.map { .card($0, box: body["box"] as? Int ?? 0) }
+                                        ?? (body["contact"] as? String).map { .contact($0, box: body["box"] as? Int ?? 0) })
                 } else {
                     tab?.fieldFocused(nil)
                 }
             case "fullscreen":
                 // Late, the page's word (see immersed() below): WebKit's
-                // state has said it already. A "going" still on its way when
-                // WebKit started to give the page back is stale.
+                // state has said it already. A "going" while WebKit is still on
+                // its way in is early, our window still in view, the chrome gone
+                // before WebKit's window covered it; on its way out, stale.
                 let on = body["on"] as? Bool ?? false
-                if on, tab?.built?.fullscreenState == .exitingFullscreen { break }
+                if on, let state = tab?.built?.fullscreenState,
+                   state == .enteringFullscreen || state == .exitingFullscreen { break }
                 if tab?.immersed != on { tab?.immersed = on }
             default:
                 break
@@ -106,6 +195,46 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             return (scheme == "http" && port == 80) || (scheme == "https" && port == 443) ? 0 : port
         }
         return scheme == pageScheme && plain(host) == plain(pageHost) && usual(port) == usual(page.port)
+    }
+
+    /// Whether a cross-origin child frame is strictly same-site with `page`
+    /// over https, with every ancestor frame in between also https on that
+    /// same registrable site (blocking sandwich attacks like A -> evil -> A).
+    /// Pass `ancestors` from `location.ancestorOrigins` on focus messages;
+    /// `nil` is used only when re-checking a previously verified `WKFrameInfo`.
+    nonisolated static func sameSiteFrame(
+        scheme: String,
+        host: String,
+        as page: URL?,
+        ancestors: [String]? = nil,
+        isSuffix: ((String) -> Bool)? = Passkeys.publicSuffix.map { test in { test($0 as CFString) } }
+    ) -> Bool {
+        guard let page,
+              page.scheme?.lowercased() == "https",
+              scheme.lowercased() == "https",
+              let pageHost = page.host()?.lowercased(), !pageHost.isEmpty,
+              !host.isEmpty,
+              Registrable.sameSite(host, pageHost, isSuffix: isSuffix)
+        else { return false }
+        if let ancestors {
+            guard !ancestors.isEmpty else { return false }
+            for raw in ancestors {
+                guard let url = URL(string: raw),
+                      url.scheme?.lowercased() == "https",
+                      let ancestorHost = url.host()?.lowercased(), !ancestorHost.isEmpty,
+                      Registrable.sameSite(ancestorHost, pageHost, isSuffix: isSuffix)
+                else { return false }
+            }
+        }
+        return true
+    }
+
+    /// The host whose accounts a sign-in box is offered: the page's, or a
+    /// same-site sign-in frame's own (#2320). Only a frame `sameSiteFrame`
+    /// let through counts; a payment frame's host never does.
+    nonisolated static func accountsHost(page: String, frame: String?, signInFrame: Bool) -> String {
+        guard signInFrame, let frame = frame?.lowercased(), !frame.isEmpty else { return page }
+        return frame
     }
 
     /// Whether sites are offered passkeys here (Settings › Passwords).
@@ -227,19 +356,52 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // "__officeForms" is reachable by that name too, and doesn't.
       var mark = Symbol.for('search.forms');
       try { if (window.__officeForms && window.__officeForms[mark] === true) return; } catch (err) {}
-      // A frame runs this only when it is of the page's own origin, and so
-      // is every frame between it and the page: a sign-in a portal puts in
-      // a frame of its own is offered the page's accounts there, and the
-      // page's fill reaches it (inFrame). A frame of anywhere else is never
-      // looked at, offered anything or filled. A frame only hangs the list
-      // from its boxes: what a sign-in sends is the page's to watch.
+      // A frame runs this when it is of the page's own origin (and every
+      // frame between them is too), or when it is a same-site https frame
+      // (such as idmsa.apple.com inside appstoreconnect.apple.com, #2320) —
+      // strictly for sign-in focus and fill, verified again on every ancestor
+      // by Swift's public-suffix check. A frame of anywhere else is never
+      // looked at, offered anything or filled.
       var framed = window !== window.top;
+      var sameSiteFrame = false;
+      var frameAncestors = null;
       if (framed) {
+        // Asked first of the frame's own list of origins above it, which
+        // reads quietly: frameElement in a frame of another site is null,
+        // but WebKit still writes "Blocked a frame with origin …" in the
+        // page's console for it, and a captcha's frames read as broken
+        // there (idea 1655).
+        var sameOrigin = true;
         try {
-          for (var w = window; w !== w.top; w = w.parent) {
-            if (!w.frameElement || w.location.origin !== w.parent.location.origin) return;
-          }
+          var above = location.ancestorOrigins;
+          if (above) for (var i = 0; i < above.length; i++) if (above[i] !== location.origin) { sameOrigin = false; break; }
         } catch (err) { return; }
+        if (sameOrigin) {
+          try {
+            for (var w = window; w !== w.top; w = w.parent) {
+              if (!w.frameElement || w.location.origin !== w.parent.location.origin) { sameOrigin = false; break; }
+            }
+          } catch (err) { sameOrigin = false; }
+        }
+        if (!sameOrigin) {
+          try {
+            var list = location.ancestorOrigins;
+            if (location.protocol !== 'https:' || !list || !list.length) return;
+            var parts = location.hostname.toLowerCase().split('.');
+            if (parts.length < 2) return;
+            var tail = parts.slice(-2).join('.');
+            var origins = [];
+            for (var j = 0; j < list.length; j++) {
+              var u = new URL(list[j]);
+              if (u.protocol !== 'https:') return;
+              var hp = u.hostname.toLowerCase().split('.');
+              if (hp.length < 2 || hp.slice(-2).join('.') !== tail) return;
+              origins.push(list[j]);
+            }
+            sameSiteFrame = true;
+            frameAncestors = origins;
+          } catch (err) { return; }
+        }
       }
 
       // Fields that hold a secret, kept in Manifold's own world where no page
@@ -248,8 +410,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // agent's reads, checks and pictures (PageScripts, AgentControl)
       // keep their values back for good, even after a "show password"
       // button turns one into a text box.
+      // A set already there was made by an agent's read (PageHands) before
+      // this script ran, and may hold a secret this script hasn't seen.
+      var hadSecrets = !!globalThis.__searchSecrets;
       var secrets = globalThis.__searchSecrets || (globalThis.__searchSecrets = new WeakSet());
-      function keepSecret(box) { try { if (box) secrets.add(box); } catch (e) {} }
+      function keepSecret(box) { try { if (box) { secrets.add(box); watchSwaps(); } } catch (e) {} }
       // A password box, or a text box that says it takes the password (a
       // page that draws its own dots, or a "show password" left on).
       function passwordBox(el) {
@@ -261,7 +426,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // draws dots over what is typed (-webkit-text-security), so a fill
       // never shows the password in clear text.
       function maskedBox(el) {
-        if (!passwordBox(el)) return false;
+        if (!passwordBox(el) || verificationSecret(el)) return false;
         if ((el.type || '').toLowerCase() === 'password') return true;
         try {
           var s = getComputedStyle(el);
@@ -329,15 +494,38 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // input or a change. Only their passwords are offered a place in the
       // keychain. A box the page filled by itself — a masked key or secret
       // shown on a dashboard — never is, whatever button is pressed near it.
+      // The last password and code fields can outlive focus. As in PageDrafts,
+      // keep the wrapper identifiable while attached without retaining the form.
+      var fieldRef = Symbol();
+      function remember(box) {
+        return box[fieldRef] || (box[fieldRef] = new WeakRef(box));
+      }
       var touched = new WeakSet(), lastTyped = null;
-      function touch(box) { try { if (box) { touched.add(box); lastTyped = box; } } catch (e) {} }
+      function touch(box) {
+        if (!box) return;
+        touched.add(box);
+        lastTyped = remember(box);
+      }
       // The box itself, inside an open shadow root too: the event's target
-      // is only its host from out here.
-      function boxOf(e) { var path = e.composedPath ? e.composedPath() : []; return path[0] || e.target; }
+      // is only its host from out here. The path is asked for only then:
+      // made for every input event, it cost a page's own work (Speedometer).
+      // A target with no open shadow root is the path's first step anyway.
+      function boxOf(e) {
+        var t = e.target;
+        if (!t || !t.shadowRoot || !e.composedPath) return t;
+        return e.composedPath()[0] || t;
+      }
       ['focusin', 'input', 'change'].forEach(function (kind) {
         document.addEventListener(kind, function (e) {
           var box = boxOf(e);
-          if (passwordBox(box)) { if (kind !== 'focusin') touch(box); return keepSecret(box); }
+          if (kind !== 'focusin' && changePick && changePick.fields[0].deref() === box) changePick = null;
+          if (passwordBox(box)) {
+            if (verificationSecret(box)) {
+              touched.delete(box);
+              if (lastTyped?.deref() === box) lastTyped = null;
+            } else if (kind !== 'focusin') touch(box);
+            return keepSecret(box);
+          }
           // A code typed in by hand: a one-time-code box, or one of a row
           // of one-character boxes.
           if (kind !== 'focusin' && box && box.tagName === 'INPUT') {
@@ -345,11 +533,19 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           }
         }, true);
       });
-      Array.prototype.forEach.call(document.querySelectorAll('input[type="password"]'), keepSecret);
       // A "show password" that swaps the box for a new one holding the
       // same value: the new one is as secret as the one it replaced.
-      try {
-        new MutationObserver(function (changes) {
+      //
+      // Watched from the first secret on, in this frame or by PageHands
+      // (__searchWatchSwaps): before there is one, no box that goes away
+      // holds anything to carry over, and watching every change to every
+      // page cost a page's own DOM work dearly (Speedometer 3.1: with the
+      // rest of this script, 31 against 45 in a bare WKWebView).
+      var swaps = null;
+      function watchSwaps() {
+        if (swaps) return;
+        try {
+        swaps = new MutationObserver(function (changes) {
           var gone = [], came = [];
           function inputs(node, into) {
             if (!node || node.nodeType !== 1) return;
@@ -367,8 +563,14 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             if (held.indexOf(b.value) >= 0) keepSecret(b);
             if (typed.indexOf(b.value) >= 0) touch(b);
           });
-        }).observe(document, { childList: true, subtree: true });
-      } catch (err) {}
+        });
+        swaps.observe(document, { childList: true, subtree: true });
+        } catch (err) {}
+      }
+      globalThis.__searchWatchSwaps = watchSwaps;
+      if (hadSecrets) watchSwaps();
+      // After the watch above is set up: keepSecret starts it.
+      Array.prototype.forEach.call(document.querySelectorAll('input[type="password"]'), keepSecret);
 
       // The password box, and the last box before it that could hold a name.
       // `near`, the box the caret is in: the password box it is, or the
@@ -393,15 +595,42 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           if (after.length) pass = after[0];
           else if (form && mine.length) pass = mine[0];
         }
+        return { user: nameBefore(pass), pass: pass };
+      }
+      // The last box before a password box that could hold the name.
+      function nameBefore(pass) {
         var scope = formOf(pass);
         var all = scope ? scope.querySelectorAll('input')
           : pass.getRootNode() === document ? document.querySelectorAll('input') : deepInputs();
-        var user = null;
+        var user = null, blind = blanket(pass);
         for (var i = 0; i < all.length; i++) {
           if (all[i] === pass) break;
-          if (couldBeName(all[i], !scope)) user = all[i];
+          if (couldBeName(all[i], !scope, blind)) user = all[i];
         }
-        return { user: user, pass: pass };
+        return user;
+      }
+      // The password box last typed or filled into, as a sign-in sends it,
+      // with its name: still a password box, or one the page's "show
+      // password" eye has turned into a text box just before the button
+      // that sends it (the same element, type="text", or a new one holding
+      // the same value: see the swap watch above). pair() looks for dots
+      // only, so a sign-in sent with its password showing was never offered
+      // a place in the keychain at all. Null unless it is still on the page
+      // and holds something.
+      function typedPair() {
+        var box = lastTyped?.deref();
+        if (!box || !box.isConnected || !box.value || !touched.has(box) || verificationSecret(box)) return null;
+        if (maskedBox(box) && shown(box)) return pair(box);
+        return { user: nameBefore(box), pass: box };
+      }
+      // Whether the sign-in is still on the page to see: a password box with
+      // dots, or the one typed in still showing its password in clear. A
+      // sign-in refused in place with its password showing is still a
+      // sign-in, not one that took.
+      function present() {
+        if (pair()) return true;
+        var box = lastTyped?.deref();
+        return !!(box && box.isConnected && touched.has(box) && !maskedBox(box) && shown(box));
       }
       // A box a sign-in's name could be in: one to type text, an address
       // or a phone number into, that is there to see and to type in. Not a
@@ -410,15 +639,44 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // "username" or "email" is, even hidden or read-only, as the name a
       // password step keeps out of sight for password managers. With no
       // form around the password, any box on the page comes before it, so
-      // only one that says it takes a name counts.
-      function couldBeName(el, loose) {
+      // only one that says it takes a name counts. `blind`: the page marks
+      // every box new-password (blanket, below), so a name box saying so
+      // counts, form or not.
+      function couldBeName(el, loose, blind) {
         var kind = (el.type || 'text').toLowerCase();
         if (kind !== 'text' && kind !== 'email' && kind !== 'tel') return false;
         if (passwordBox(el)) return false;
         if (vouched(el) && !elsewhere(el)) return true;
         if (el.disabled || el.readOnly || el.getAttribute('aria-hidden') === 'true') return false;
         if (!shown(el)) return false;
-        return !aside(el) && !elsewhere(el) && (!loose || claimsName(el));
+        var off = !!blind && sayNothing(el);
+        return !aside(el) && !elsewhere(el, off) && (off || !loose || claimsName(el));
+      }
+      // A page that turns password managers off by marking every box
+      // autocomplete="new-password", the box for the name too: an app
+      // framework's sign-in (an airline crew portal's, idea 1169) with no
+      // form, no names and a placeholder alone. A box to type a name in that
+      // says new-password, and is not a password shown in clear, says
+      // nothing; nor then does the one password box after it, the only one
+      // in its form (or on the page): a sign-up asks for the name with its
+      // own hint and, often, for the password twice.
+      function sayNothing(el) {
+        if (!el || el.tagName !== 'INPUT' || passwordBox(el) || el.disabled || el.readOnly) return false;
+        var kind = (el.type || 'text').toLowerCase();
+        if (kind !== 'text' && kind !== 'email' && kind !== 'tel') return false;
+        return tokens(el).indexOf('new-password') >= 0
+          && !/pass|pwd|mot de passe|contrase|kennwort|wachtwoord|senha|parol/.test(words(el));
+      }
+      function blanket(pass) {
+        if (!pass || tokens(pass).indexOf('new-password') < 0) return false;
+        var within = formOf(pass) || (pass.getRootNode ? pass.getRootNode() : document);
+        var boxes = Array.prototype.filter.call(within.querySelectorAll(passwordBoxes), function (b) { return maskedBox(b) && shown(b); });
+        if (boxes.length !== 1 || boxes[0] !== pass) return false;
+        var all = within.querySelectorAll('input');
+        for (var i = 0; i < all.length && all[i] !== pass; i++) {
+          if (sayNothing(all[i]) && shown(all[i])) return true;
+        }
+        return false;
       }
 
       // Which boxes a saved account is offered in. Strict on purpose, as
@@ -449,7 +707,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // autocomplete says it is something else: a person's name, an
       // organisation, an address, a card, a code, a delivery's email.
       var foreign = /^(name|honorific-prefix|given-name|additional-name|family-name|honorific-suffix|nickname|organization|organization-title|one-time-code|new-password|street-address|postal-code|country|country-name|bday(-.*)?|sex|url|photo|language|impp|transaction-.*|cc-.*|address-.*|shipping|billing)$/;
-      function elsewhere(el) { return tokens(el).some(function (t) { return foreign.test(t); }); }
+      // `blind`: new-password, from a page marking every box so (blanket), is no sign.
+      function elsewhere(el, blind) {
+        return tokens(el).some(function (t) { return !(blind && t === 'new-password') && foreign.test(t); });
+      }
       function vouched(el) {
         return tokens(el).some(function (t) { return /^(username|email|webauthn)$/.test(t); });
       }
@@ -530,7 +791,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // The name box of a sign-in that asks for the password on the next
       // page: "wide", "exact" (only this host's accounts), or nothing.
       function firstStep(el) {
-        if (!texty(el) || aside(el) || elsewhere(el) || !claimsName(el)) return null;
+        // What the box says of itself first: texty measures it, which lays
+        // the page out, and most boxes never claim a name (each focus runs this).
+        if (!el || (el.tagName || '').toLowerCase() !== 'input' || elsewhere(el) || !claimsName(el) || aside(el) || !texty(el)) return null;
         var scope = el.form || (el.closest && el.closest('form')) || document;
         if (otherForm.test(about(scope)) || otherPage.test(location.pathname.toLowerCase())) return null;
         var all = scope.querySelectorAll('input'), others = 0;
@@ -542,18 +805,24 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return looksLikeSignIn(el, scope) ? 'wide' : 'exact';
       }
       function nameBox(el) { return !!firstStep(el); }
-      function newPassword(el) { return tokens(el).indexOf('new-password') >= 0; }
+      function newPassword(el) { return tokens(el).indexOf('new-password') >= 0 && !blanket(el); }
       // What a box the caret is in is offered: null for nothing.
-      function judge(el) {
+      function judge(el, previous) {
         if (!el || (el.tagName || '').toLowerCase() !== 'input') return null;
+        if (verificationSecret(el)) return null;
         var both = pair(el);
         if (both) {
-          if (el === both.pass) return newPassword(el) ? null : { name: false, wide: true };
+          if (el === both.pass) return newPassword(el) ? null : { name: false, wide: true, password: true };
           if (el !== both.user || newPassword(both.pass)) return null;
-          if (aside(el) || elsewhere(el)) return null;
+          var off = sayNothing(el) && blanket(both.pass);
+          if (aside(el) || elsewhere(el, off)) return null;
           var together = !!el.form && el.form === both.pass.form;
-          return together || claimsName(el) ? { name: false, wide: true } : null;
+          return together || off || claimsName(el) ? { name: false, wide: true } : null;
         }
+        // Show password turns the focused box into text. Keep its list while
+        // it still says current-password. Leave pair() masked-only for fills.
+        if (previous && previous.password && el.type === 'text' && passwordBox(el) &&
+            !el.disabled && !el.readOnly && !elsewhere(el) && shown(el)) return previous;
         var step = firstStep(el);
         return step ? { name: true, wide: step === 'wide' } : null;
       }
@@ -578,12 +847,14 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // whose words say so. A wrong guess costs little, since nothing comes
       // up on a site with no code kept for it; the words that rule a box out
       // still keep a discount, a card's or a postal code from asking at all.
-      // Only a box that says so gets the codes of the site's other hosts: a
-      // guess gets this host's alone. A box marked for passkeys stays theirs.
+      // Only a box that says so gets the codes kept for a domain above this
+      // host (ApplePasswords.codeBelongs): a guess gets this host's alone. A box marked for passkeys stays theirs.
       //
       // The box's row: the nearest few boxes around it, all of one character.
       function cells(el) {
-        if (!texty(el) || el.maxLength !== 1) return null;
+        // maxLength first: texty measures the box, which lays the page out,
+        // and this runs on every input event a page sends.
+        if (!el || el.maxLength !== 1 || !texty(el)) return null;
         var up = el.parentElement;
         for (var i = 0; up && i < 4; i++, up = up.parentElement) {
           var row = Array.prototype.filter.call(up.querySelectorAll('input'), function (b) { return texty(b); });
@@ -593,16 +864,69 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         return null;
       }
       var codeWords = /otp([^a-z]|$)|(^|[^a-z])[th]?otp(code|pin|token|input|field|value)|(^|[^a-z])otc([^a-z]|$)|one[\\s_\\-]?time|(^|[^a-z0-9])[2tm]fa|two[\\s_\\-]?(factor|step)|2[\\s_\\-]?step|second[\\s_\\-]?factor|passcode|authenticator|usage unique|verif[a-z]*[\\s_\\-]?code|security[\\s_\\-]?code|auth[a-z]*[\\s_\\-]?code|login[\\s_\\-]?code|code[\\s_\\-]+(de[\\s_\\-]+|d.)?(v[e\\u00e9]rif|valid|s[e\\u00e9]curit|authentif|authentic|confirm)/;
-      var plainCode = /code([^a-z]|$)|c[o\\u00f3]digo/;
-      var otherCode = /promo|coupon|voucher|discount|gift|cadeau|r[e\\u00e9]duc|postal|post[\\s_\\-]?code|area[\\s_\\-]?code|dial[\\s_\\-]?code|country|referr|parrain|invit|affili|sponsor|captcha|barcode|backup|recovery|secours|r[e\\u00e9]cup|card|carte|siret|siren|product|produit|source|embed|snippet|license|licence|activation|serial|(^|[^a-z])(zip|pays|qr|vat|tva|tax|sku|iban|cvv|cvc|csc)/;
+      // The same, in the other languages of Europe a sign-in asks in (idea
+      // 1346: a Catalan university's SSO says "Introdueixi codi de
+      // verificacio", accented): a code to check, confirm or sign in with,
+      // and a code for one use.
+      var codeWordsAbroad = [
+        /(code|codi|codice|c[o\\u00f3]digo|(^|[^a-z])cod|(^|[^a-z])kod|koodi)[\\s_\\-]*(de[\\s_\\-]+|di[\\s_\\-]+|do[\\s_\\-]+|da[\\s_\\-]+|d.)?(v[e\\u00e9]rifi|verifica|valida|confirma|seguretat|seguridad|seguran|sicurezza|autentica|acc[e\\u00e9]s|accesso|weryfik|jednoraz|bezpiecz|un[\\s_\\-]+(solo|sol|s\\u00f3l)|uso[\\s_\\-]+([\\u00fau]nico)|monouso)/,
+        /(best\\u00e4tigungs|verifizierungs|sicherheits|einmal|anmelde|pr\\u00fcf)[\\s_\\-]?(code|kennwort|passwort)/,
+        /(verificatie|bevestigings|beveiligings|eenmalige|inlog)[\\s_\\-]?code/,
+        /(verifierings|verifikations|eng\\u00e5ngs|s\\u00e4kerhets|bekr\\u00e6ftelses|bekreftelses|engangs|sikkerheds|verifiserings|sikkerhets)[\\s_\\-]?(kod|kode)([^a-z]|$)/,
+        /(vahvistus|varmennus|turva|kertak\\u00e4ytt\\u00f6)[\\s_\\-]?koodi/,
+        /ov\\u011b\\u0159ovac\\u00ed[\\s_\\-]+k\\u00f3d|do\\u011frulama[\\s_\\-]+kodu|(^|[^a-z])cod[\\s_\\-]+(de[\\s_\\-]+)?verificare/
+      ];
+      function saysCodeAbroad(said) { return codeWordsAbroad.some(function (re) { return re.test(said); }); }
+      var plainCode = /code([^a-z]|$)|c[o\\u00f3]digo|codi([^a-z]|$)|codice|(^|[^a-z])kod([^a-z]|$)|koodi/;
+      var otherCode = /promo|coupon|voucher|discount|gift|cadeau|r[e\\u00e9]duc|gutschein|rabatt|descuento|descompte|cup[o\\u00f3]n|regal|sconto|buono|desconto|(^|[^a-z])vale([^a-z]|$)|korting|tarjeta|targeta|cart[a\\u00e3]o|kreditkart|postleitzahl|postal|post[\\s_\\-]?code|area[\\s_\\-]?code|dial[\\s_\\-]?code|country|referr|parrain|invit|affili|sponsor|captcha|barcode|backup|recovery|secours|r[e\\u00e9]cup|card|carte|siret|siren|product|produit|source|embed|snippet|license|licence|activation|serial|(^|[^a-z])(zip|pays|qr|vat|tva|tax|sku|iban|cvv|cvc|csc)/;
       function digitsOnly(el) {
         var kind = (el.type || 'text').toLowerCase(), mode = (el.getAttribute('inputmode') || '').toLowerCase();
         return kind === 'tel' || kind === 'number' || mode === 'numeric' || mode === 'decimal'
           || /\\\\d|0-9/.test(el.getAttribute('pattern') || '') || (el.maxLength >= 4 && el.maxLength <= 10);
       }
       function saysCode(el) { return tokens(el).indexOf('one-time-code') >= 0; }
+      // Some sites use password inputs just to draw dots over an SMS code.
+      // An explicit OTP token wins even in a malformed autocomplete list.
+      // Without it, use the field's own words, never its length or the
+      // surrounding form. For a password autocomplete hint, require the
+      // user-facing label or placeholder, not just an internal field name.
+      function verificationSecret(el) {
+        if (saysCode(el)) return true;
+        if (!passwordBox(el)) return false;
+        var hints = tokens(el);
+        if (hints.some(function (t) { return t.indexOf('cc-') === 0; })) return false;
+        var said = words(el);
+        if (otherCode.test(said)) return false;
+        if (hints.indexOf('current-password') >= 0 || hints.indexOf('new-password') >= 0)
+          said = [labels(el), el.getAttribute('aria-label'), el.placeholder].join(' ').toLowerCase();
+        return saysCodeAbroad(said) ||
+          /(^|[^a-z])([th]?otp([^a-z]|$)|one[\\s_-]*time|(?:sms|verification|authentication)[\\s_-]*code)/.test(said);
+      }
+      // A box whose own name, label or placeholder says it is a second
+      // factor's: adAS SSO's #input2factor (idea 1346, its caption a long
+      // sentence), a "2fa", "mfa", "totp" or authenticator box. A code there
+      // is always a sign-in's, whatever the page's address and buttons say.
+      var secondFactor = /2[\\s_\\-]?fa(ctor)?([^a-z]|$)|(^|[^a-z0-9])[tm]fa([^a-z]|$)|(two|multi|second|double|doble|dos)[\\s_\\-]?(factor|facteur|faktor)|zwei[\\s_\\-]?faktor|authenticator|(^|[^a-z])t?otp([^a-z]|$)/;
+      // Not the phone or the address a second factor is sent to ("mfa_phone"),
+      // nor a box on a page that sets one up or changes it: its secret, the
+      // name of the device, the method, the number texts go to.
+      var factorSetup = /secret|key|seed|name|nickname|label|device|method|sms|number|enable/;
+      function factorBox(said) { return secondFactor.test(said) && !factorSetup.test(said) && !who.test(said) && !otherCode.test(said); }
+      // Sure enough for codes kept above this host: the box says it takes
+      // one, says it is a second factor's, or its words say code on a page
+      // that is plainly a sign-in's (an SSO on adas.example.edu, the code
+      // kept for example.edu: idea 1346).
+      function sureCode(el) {
+        if (saysCode(el)) return true;
+        if (factorBox(words(el))) return true;
+        var said = words(el), above = caption(el);
+        if (!(codeWords.test(said) || saysCodeAbroad(said) || codeWords.test(above) || saysCodeAbroad(above))) return false;
+        return looksLikeSignIn(el, el.form || (el.closest && el.closest('form')) || document);
+      }
       function codeBox(el) {
-        if (!texty(el) || forPasskeys(el)) return false;
+        if (!el || el.tagName !== 'INPUT' || el.disabled || el.readOnly || forPasskeys(el)) return false;
+        if (passwordBox(el)) return verificationSecret(el) && shown(el);
+        if (!texty(el)) return false;
         if (saysCode(el) || cells(el)) return true;
         if (elsewhere(el) || vouched(el) || (el.type || '').toLowerCase() === 'email') return false;
         var said = words(el);
@@ -611,8 +935,16 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // Not what a form's address asks: that is often a long random token.
         if (otherForm.test(about(scope).split('?')[0]) || otherPage.test(location.pathname.toLowerCase())) return false;
         if (el.closest && el.closest('[role="search"], form[role="search"]')) return false;
-        if (codeWords.test(said)) return true;
-        if (!plainCode.test(said)) return false;
+        // What is written before a box with no label of its own counts too:
+        // a line over a bare box (idea 1346).
+        var above = caption(el);
+        if (above && otherCode.test(above)) return false;
+        if (factorBox(said)) return true;
+        // A second factor's setting that doesn't say code ("totp_secret",
+        // "mfa_device_name"): no code goes in it.
+        if (secondFactor.test(said) && factorSetup.test(said) && !plainCode.test(said)) return false;
+        if (codeWords.test(said) || saysCodeAbroad(said) || codeWords.test(above) || saysCodeAbroad(above)) return true;
+        if (!plainCode.test(said) && !plainCode.test(above)) return bareCode(el, said, scope);
         // Only "code": the one thing its form asks for, and for digits or a sign-in.
         var all = scope.querySelectorAll('input');
         for (var i = 0; i < all.length; i++) {
@@ -620,9 +952,67 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         }
         return digitsOnly(el) || looksLikeSignIn(el, scope);
       }
+      // A box that says nothing of itself, alone in a sign-in's form, for a
+      // few digits: the step after the password of an SSO that labels it
+      // only in a line of its own, or not at all. A guess, so it gets this
+      // host's codes alone.
+      function bareCode(el, said, scope) {
+        if (claimsName(el) || /[a-z]{3}/.test(said.replace(/(^|\\s)(input|field|text|value|valor|valeur|wert|v\\d+|\\d+)(?=\\s|$)/g, ' '))) return false;
+        var mode = (el.getAttribute('inputmode') || '').toLowerCase(), kind = (el.type || 'text').toLowerCase();
+        var digits = mode === 'numeric' || kind === 'tel' || kind === 'number' || /\\\\d|0-9/.test(el.getAttribute('pattern') || '');
+        if (!digits || !(el.maxLength >= 4 && el.maxLength <= 8)) return false;
+        var all = scope.querySelectorAll('input');
+        for (var i = 0; i < all.length; i++) {
+          if (all[i] !== el && texty(all[i]) && !aside(all[i])) return false;
+        }
+        return looksLikeSignIn(el, scope);
+      }
       // The box a code was last offered under: a click on the list can take
       // the caret out of it.
-      var codeAt = null;
+      var lastCode = null;
+      var codeFieldID = null;
+      var codeCells = null;
+      var armedCodeField = null;
+      // A code suggestion belongs at a visible field.
+      // Hit-test in the box's own root so an open shadow host isn't mistaken
+      // for something covering it. A label is allowed only for its own box.
+      function visibleCodeTarget(el) {
+        if (!el || !shown(el) || el.closest('[inert], [aria-hidden="true"]')) return false;
+        var rect = el.getBoundingClientRect();
+        var viewport = el.ownerDocument.defaultView;
+        var x1 = Math.max(0, rect.left), x2 = Math.min(viewport.innerWidth, rect.right);
+        var y1 = Math.max(0, rect.top), y2 = Math.min(viewport.innerHeight, rect.bottom);
+        if (x1 >= x2 || y1 >= y2) return false;
+        var root = el.getRootNode();
+        if (!root.elementFromPoint) return false;
+        var hit = root.elementFromPoint((x1 + x2) / 2, (y1 + y2) / 2);
+        return hit === el || !!(hit && hit.closest('label') && hit.closest('label').control === el);
+      }
+      function visibleCodeFrame() {
+        for (var w = window; w !== top; w = w.parent) {
+          var frame = w.frameElement;
+          if (!frame || !visibleCodeTarget(frame)) return false;
+          var focused = frame.ownerDocument.activeElement;
+          while (focused && focused.shadowRoot && focused.shadowRoot.activeElement) focused = focused.shadowRoot.activeElement;
+          if (focused !== frame) return false;
+        }
+        return true;
+      }
+
+      // A payment card's boxes (CardRelay.core), looked at only with Cards
+      // and addresses saved in Manifold on (__officeCards, set by Tab).
+      \(CardRelay.core)
+      var cards = null;
+      function cardsOn() {
+        if (window.__officeCards !== true) return null;
+        if (!cards) {
+          cards = searchCardsCore(keepSecret);
+          try { Object.defineProperty(cards, Symbol.for('search.cards'), { value: true }); } catch (e) {}
+          window.__searchCards = cards;
+        }
+        return cards;
+      }
+      cardsOn();
 
       // A box for something on your own card in Contacts (MeCard): a name,
       // an email, a phone number, a part of an address. What the page says
@@ -818,15 +1208,21 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var o = select.options[select.selectedIndex];
         return !o || o.disabled || !o.value || o.defaultSelected || select.selectedIndex === 0;
       }
-      function put(box, value) {
-        if (!box) return;
+      function setBoxValue(box, value) {
         var tag = (box.tagName || '').toLowerCase();
         var proto = tag === 'textarea' ? window.HTMLTextAreaElement.prototype
           : tag === 'select' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
         var setter = Object.getOwnPropertyDescriptor(proto, 'value');
         if (setter && setter.set) { setter.set.call(box, value); } else { box.value = value; }
+      }
+      function notifyBox(box) {
         box.dispatchEvent(new Event('input', { bubbles: true }));
         box.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      function put(box, value) {
+        if (!box) return;
+        setBoxValue(box, value);
+        notifyBox(box);
       }
       // The option of a list that says what the card says: by its value
       // or its words, the country by its code or its name.
@@ -924,17 +1320,103 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (!isFrame(a)) return null;
         return formsOf(a) || false;
       }
+      // Keep a pick tied to the original controls, even if the page
+      // replaces the form between focus and the click on the suggestion.
+      var generation = null;
+      // A change has one current password followed by one or two new
+      // passwords. Never infer which one to replace from position alone.
+      function changeFields(fields) {
+        return fields.length >= 2 && fields.length <= 3 &&
+          tokens(fields[0]).includes('current-password') && !newPassword(fields[0]) &&
+          fields.slice(1).every(b => newPassword(b) && !tokens(b).includes('current-password'));
+      }
+      // Only an explicit Apple pick in this form can supply a missing
+      // username. Keep no password here, and forget the pick on an edit.
+      var changePick = null;
+      function pickedName(fields) {
+        if (!changePick || changePick.form.deref() !== fields[0].form ||
+            fields.length !== changePick.fields.length ||
+            !fields.every((b, i) => b === changePick.fields[i].deref())) return '';
+        return changePick.user;
+      }
+      document.addEventListener('reset', function (e) {
+        if (changePick && changePick.form.deref() === e.target) changePick = null;
+      }, true);
+      function accountName(box) {
+        var name = nameBefore(box);
+        if (name) return name;
+        // Signed-in pages often keep the username in a hidden control.
+        var names = Array.from(box.form.elements).filter(b =>
+          b.type === 'hidden' && tokens(b).includes('username') && b.value.trim());
+        return names.length === 1 ? names[0] : null;
+      }
+      function generationFields(box) {
+        if (framed || location.protocol !== 'https:' || !box || box.type !== 'password' ||
+            !box.form || !newPassword(box) || forPasskeys(box)) return null;
+        if (box.form.action && !box.form.action.startsWith('https:')) return null;
+        var fields = Array.from(box.form.elements).filter(b => b.type === 'password');
+        var changing = changeFields(fields);
+        if (changing) fields = fields.slice(1);
+        else if (fields.some(b => tokens(b).includes('current-password'))) return null;
+        if (fields[0] !== box || fields.length > 2 || !fields.every(acceptsGenerated)) return null;
+        return { fields: fields, needsAccount: changing && !accountName(box)?.value.trim() };
+      }
+      function acceptsGenerated(b) {
+        // SecCreateSharedWebCredentialPassword returns four groups of three.
+        // Leave custom password rules we cannot meet to the user.
+        return b.isConnected && b.type === 'password' && !b.matches(':disabled') && !b.readOnly &&
+          !b.value && !tokens(b).includes('current-password') && !verificationSecret(b) && shown(b) &&
+          b.minLength <= 15 && (b.maxLength < 0 || b.maxLength >= 15) && !b.getAttribute('passwordrules');
+      }
+      function generationFor(box) {
+        var target = generationFields(box);
+        if (!target) return null;
+        var fields = target.fields, needsAccount = target.needsAccount;
+        if (generation && generation.needsAccount === needsAccount &&
+            generation.form.deref() === box.form && fields.length === generation.fields.length &&
+            fields.every((b, i) => b === generation.fields[i].deref())) return generation;
+        return { id: crypto.randomUUID(), fields: fields.map(remember), form: remember(box.form), needsAccount: needsAccount };
+      }
       window.__officeForms = {
-        fill: function (user, password) {
+        generate: function (id, password) {
+          var target = generation, box = active();
+          if (!target || target.id !== id || generationFor(box) !== target) return false;
+          var fields = target.fields.map(ref => ref.deref());
+          // Check the pattern on a detached control before touching either field.
+          for (var b of fields) {
+            if (!b.pattern) continue;
+            var probe = document.createElement('input');
+            probe.type = 'password'; probe.pattern = b.pattern; probe.value = password;
+            if (probe.validity.patternMismatch) return false;
+          }
+          generation = null;
+          for (var b of fields) {
+            // Input handlers may move focus, replace or reveal the next field.
+            if (active() !== box || b.form !== target.form.deref() || !acceptsGenerated(b)) return false;
+            keepSecret(b);
+            touch(b);
+            put(b, password);
+          }
+          return true;
+        },
+        fill: function (user, password, apple) {
           var frame = inFrame();
           if (frame === false) return false;
           if (frame) return frame.fill(user, password);
-          var both = pair(active());
+          var box = active();
+          if (box && box.tagName === 'INPUT' && verificationSecret(box)) return false;
+          var both = pair(box);
           if (!both) return false;
           if (both.user && !both.user.value) put(both.user, user);
           keepSecret(both.pass);
           touch(both.pass);
           put(both.pass, password);
+          if (apple && user && !framed && both.pass.form && !both.user) {
+            var fields = Array.from(both.pass.form.elements).filter(b => b.type === 'password');
+            if (changeFields(fields) && fields[0] === both.pass) {
+              changePick = { user: user, fields: fields.map(remember), form: remember(both.pass.form) };
+            }
+          }
           return true;
         },
         // The name alone, into a first step's box: there is no password
@@ -948,15 +1430,52 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           put(box, user);
           return true;
         },
+        armCode: function (id) {
+          var codeAt = lastCode?.deref();
+          if (!id || id !== codeFieldID || active() !== codeAt || !codeBox(codeAt) ||
+              !visibleCodeTarget(codeAt) || !visibleCodeFrame()) return false;
+          armedCodeField = id;
+          keepSecret(codeAt);
+          return true;
+        },
+        disarmCode: function (id) {
+          if (armedCodeField === id) armedCodeField = null;
+        },
         // A verification code, into the box it was offered under: digit by
         // digit across a row of boxes, and only if it fits.
-        code: function (value) {
+        code: function (value, fieldID) {
           var frame = inFrame();
           if (frame === false) return false;
-          if (frame) return frame.code(value);
+          if (frame) {
+            if (fieldID && !visibleCodeTarget(active())) return false;
+            return frame.code(value, fieldID);
+          }
+          var codeAt = lastCode?.deref();
           var box = codeBox(active()) ? active() : codeAt;
+          if (fieldID && (codeFieldID !== fieldID || active() !== codeAt || !visibleCodeTarget(codeAt))) return false;
           if (!box || !box.isConnected || !codeBox(box)) return false;
           var row = cells(box);
+          if (fieldID) {
+            if (!!row !== !!codeCells) return false;
+            if (row) {
+              if (row.length !== value.length || row.length !== codeCells.length ||
+                  !row.every(function (b, i) {
+                    return b === codeCells[i] && visibleCodeTarget(b) && b.form === box.form
+                      && (b.type !== 'number' || /^[0-9]$/.test(value.charAt(i)));
+                  })) return false;
+              // All original boxes get their values before any page input
+              // handler can move focus, submit, or replace the next digit.
+              codeFieldID = null;
+              codeCells = null;
+              row.forEach(function (b, i) { keepSecret(b); setBoxValue(b, value.charAt(i)); });
+              row.forEach(notifyBox);
+              return true;
+            }
+            if (box.maxLength >= 0 && value.length > box.maxLength) return false;
+            if (box.type === 'number' && !/^[0-9]+$/.test(value)) return false;
+            codeFieldID = null;
+            codeCells = null;
+          }
           if (!row) { keepSecret(box); put(box, value); return true; }
           if (row.length !== value.length) return false;
           row.forEach(function (b, i) { keepSecret(b); put(b, value.charAt(i)); });
@@ -966,7 +1485,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         coded: function (el) { return codeBox(el || active()); },
         // Whether there is still a sign-in on the page. Asked after a
         // password went out, to tell a sign-in that took from one refused.
-        hasPassword: function () { return !!pair(); },
+        hasPassword: function () { return present(); },
         // Your card's details, picked from under a box for one: how many
         // boxes took one.
         contact: function (card, alone, box, tint) { return fillContact(card || {}, !!alone, box, tint); },
@@ -985,7 +1504,23 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // Unless something did a moment ago: a page that swaps the
         // password for a hash of it before sending would have the hash
         // saved instead.
-        sent: function () { if (Date.now() - offered > 2000) offer(); }
+        sent: function () { if (Date.now() - offered > 2000) offer(); cardSent(); },
+        // Where the frame the caret is in sits on the page, for a list to
+        // hang from a payment or same-site sign-in frame's box.
+        frameBox: function () {
+          var x = 0, y = 0, w = window, a = active();
+          if (!isFrame(a)) return null;
+          for (var i = 0; i < 8 && isFrame(a); i++) {
+            var r = a.getBoundingClientRect(), s = w.getComputedStyle(a);
+            x += r.left + a.clientLeft + (parseFloat(s.paddingLeft) || 0);
+            y += r.top + a.clientTop + (parseFloat(s.paddingTop) || 0);
+            if (!formsOf(a)) return { x: x, y: y };
+            try { w = a.contentWindow; a = w.document.activeElement; } catch (e) { return { x: x, y: y }; }
+          }
+          return { x: x, y: y };
+        },
+        // What a box is offered of a card, for the tests: a kind or null.
+        cardVerdict: function (el) { var c = cardsOn(); return c ? c.verdict(el || active()) : null; }
       };
       try { Object.defineProperty(window.__officeForms, mark, { value: true }); } catch (err) {}
 
@@ -997,44 +1532,105 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // for the password alone, and the name is what the browser saves it
       // under.
       var offered = 0;
+      // What the sign-in held as its button was pressed (see the click
+      // below), for an offer that looks a moment later.
+      var early = null;
+      function sentPair() {
+        var both = pair();
+        // The one last typed in goes with its own name, not a sign-up
+        // form's above it; and with its password showing, too.
+        // A box out of sight never wins over one there to see: nobody types
+        // into a hidden box, so one "typed" last is the page's own doing. It
+        // is read only once nothing is left to see (the page hid the form).
+        var box = lastTyped?.deref();
+        if (box && box.isConnected && (!both || (box !== both.pass && shown(box)))) both = typedPair() || both;
+        // Filling or correcting the current password last must not offer
+        // the old value for storage. Use the new one only when confirmed.
+        if (both && both.pass.form && (newPassword(both.pass) || tokens(both.pass).includes('current-password'))) {
+          var fields = Array.from(both.pass.form.elements).filter(b => b.type === 'password');
+          if (fields.includes(both.pass) && changeFields(fields)) {
+            var fresh = fields[1];
+            if (!touched.has(fresh) || !fresh.value || verificationSecret(fresh) ||
+                (fresh !== both.pass && shown(both.pass) && !shown(fresh)) ||
+                (fields[2] && fields[2].value !== fresh.value)) return null;
+            var name = accountName(fresh);
+            if (!name?.value.trim()) return { pass: fresh, updateOnly: true, picked: pickedName(fields) };
+            return { user: name, pass: fresh };
+          }
+          if (newPassword(both.pass) && !both.user) both.user = accountName(both.pass);
+        }
+        return both;
+      }
+      function snapshot(both = sentPair()) {
+        if (!both || !both.pass.value || !touched.has(both.pass)) return null;
+        return { user: both.user ? both.user.value : both.picked || '', password: both.pass.value,
+          updateOnly: !!both.updateOnly, newPassword: newPassword(both.pass), at: Date.now() };
+      }
+      function say(entry) {
+        offered = Date.now();
+        window.webkit.messageHandlers.officeForms.postMessage({ kind: 'submit', user: entry.user,
+          password: entry.password, updateOnly: entry.updateOnly, newPassword: entry.newPassword });
+      }
       function offer() {
         if (framed) return;
-        var both = pair();
-        if (!both) {
-          var box = named();
-          var name = box ? box.value.trim() : '';
-          if (name) {
-            offered = Date.now();
-            window.webkit.messageHandlers.officeForms.postMessage({ kind: 'name', user: name });
-          }
-          return;
+        var held = early;
+        early = null;
+        var both = sentPair(), entry = snapshot(both);
+        if (entry) return say(entry);
+        // The sign-in was there when its button was pressed, and the page's
+        // own click took it away before this looked: a spinner in the
+        // form's place, the form hidden while the request is out.
+        if (held && Date.now() - held.at < 1500) return say(held);
+        if (both) return;
+        var box = named();
+        var name = box ? box.value.trim() : '';
+        if (name) {
+          offered = Date.now();
+          window.webkit.messageHandlers.officeForms.postMessage({ kind: 'name', user: name });
         }
-        // Only a password that was typed or filled in: one the page put
-        // there by itself is not a sign-in going out. The one last typed in
-        // goes with its own name, not a sign-up form's above it.
-        if (lastTyped && lastTyped.isConnected && lastTyped !== both.pass) both = pair(lastTyped) || both;
-        if (!both.pass.value || !touched.has(both.pass)) return;
-        offered = Date.now();
-        window.webkit.messageHandlers.officeForms.postMessage({
-          kind: 'submit',
-          user: both.user ? both.user.value : '',
-          password: both.pass.value
-        });
       }
 
       document.addEventListener('submit', offer, true);
+      // A form with a card going out: the card typed into the page (Luhn
+      // checked), or word that a payment frame may hold one. Saved only
+      // once you say so (Browser.cardOffering).
+      var cardSaid = '', cardAt = 0;
+      function cardSent() {
+        var c = framed ? null : cardsOn();
+        if (!c) return;
+        var found = c.found();
+        var key = found ? JSON.stringify(found) : '';
+        if (key === cardSaid && Date.now() - cardAt < 3000) return;
+        cardSaid = key; cardAt = Date.now();
+        window.webkit.messageHandlers.officeForms.postMessage({ kind: 'cardSent', card: found });
+      }
+      document.addEventListener('submit', cardSent, true);
+      // offer() does nothing in a frame: a frame's Enter and clicks aren't
+      // looked into at all. Looking meant laying the frame out again on
+      // every Enter a page's script sent (Speedometer's TodoMVC: 100 a run).
       document.addEventListener('keydown', function (e) {
-        if (e.key !== 'Enter') return;
+        if (framed || e.key !== 'Enter') return;
         var el = active(), both = pair(el);
+        if (cards && cards.kindOf(el)) cardSent();
         if (both && (el === both.pass || el === both.user)) offer();
+        // Return in the password box with its password showing.
+        else if (el && el === lastTyped?.deref() && touched.has(el)) offer();
         else if (!both && nameBox(el)) offer();
       }, true);
       // Plenty of sign-in buttons aren't in a form and never fire submit.
       document.addEventListener('click', function (e) {
         var el = e.target;
-        if (!el || !el.closest) return;
+        if (framed || !el || !el.closest) return;
         if (el.closest('button, input[type="submit"], [role="button"]')) {
+          // Read now, before the page's own click handler: a sign-in built
+          // in the page (React and the like, no form) often swaps the form
+          // for a spinner in that very handler, and by the time the offer
+          // below looks there is no password box left to read. Only once a
+          // password was typed on the page: any other click reads nothing.
+          var box = lastTyped?.deref();
+          early = box && box.value && touched.has(box) ? snapshot() : null;
           setTimeout(offer, 0);
+          if (cards) setTimeout(cardSent, 0);
         }
       }, true);
 
@@ -1061,12 +1657,18 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       var settling = null, looking = null;
       function look() {
         looking = null;
+        // Removing a focused input can skip focusout. Refresh the cached
+        // field and dismiss its list on the existing, coalesced page check.
+        if (judged.el && !judged.el.isConnected) {
+          purpose.disconnect();
+          caret();
+        }
         if (!told) { tell(); return; }
-        if (pair()) return;
+        if (present()) return;
         told = false;
         clearTimeout(settling);
         settling = setTimeout(function () {
-          if (pair()) return;
+          if (present()) return;
           window.webkit.messageHandlers.officeForms.postMessage({ kind: 'settled' });
         }, 400);
       }
@@ -1113,7 +1715,44 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       // What the box the caret is in was judged to be: judged again when the
       // caret moves, not on every frame of a scroll, which only moves it.
-      var judged = { el: null, verdict: null, code: false, sure: false, contact: null };
+      var judged = { el: null, verdict: null, named: false, typed: '', code: false, sure: false, contact: null, card: null };
+      // A box a password may be in, whatever it looks like now: a password
+      // box, a text box drawing dots over what is typed (its type and
+      // autocomplete may say nothing), or one that was a password's at any
+      // point (secrets: the eye turned on, or a box the page switched from
+      // the name step to the password step under the caret).
+      // And a box that says it takes one, shown in clear from the start (a
+      // password step that never hides it, a PIN): a name box wrongly kept
+      // back only loses its narrowing, a password box let through says
+      // the password.
+      var saysSecret = /password|passwort|passwd|passcode|passphrase|(^|[^a-z])(pass|pwd|pin)([^a-z]|$)|contrase|mot de passe|senha|wachtwoord|l\\u00f6senord|salasana|has\\u0142o|heslo|jelsz\\u00f3|\\u043f\\u0430\\u0440\\u043e\\u043b\\u044c|\\u5bc6\\u7801|\\u5bc6\\u78bc|\\u30d1\\u30b9\\u30ef\\u30fc\\u30c9|\\ube44\\ubc00\\ubc88\\ud638|kennwort|parol|passord|adgangskode|\\u015fifre|sifre|kata sandi|m\\u1eadt kh\\u1ea9u|\\u0643\\u0644\\u0645\\u0629 \\u0627\\u0644\\u0645\\u0631\\u0648\\u0631|\\u0643\\u0644\\u0645\\u0629 \\u0627\\u0644\\u0633\\u0631|\\u05e1\\u05d9\\u05e1\\u05de\\u05d4|\\u0e23\\u0e2b\\u0e31\\u0e2a\\u0e1c\\u0e48\\u0e32\\u0e19|\\u03ba\\u03c9\\u03b4\\u03b9\\u03ba\\u03cc\\u03c2 \\u03c0\\u03c1\\u03cc\\u03c3\\u03b2\\u03b1\\u03c3\\u03b7\\u03c2|\\u092a\\u093e\\u0938\\u0935\\u0930\\u094d\\u0921/;
+      // A box once taken for a password's is never read again, even with its
+      // dots taken off: its own set, as secrets also decides what is offered.
+      var onceSecret = new WeakSet();
+      function secretBox(el) {
+        if (onceSecret.has(el)) return true;
+        if (secretNow(el)) { onceSecret.add(el); return true; }
+        return false;
+      }
+      function secretNow(el) {
+        if (passwordBox(el) || maskedBox(el) || secrets.has(el)) return true;
+        // Its words only: autocomplete is passwordBox's, and a site that puts
+        // new-password on every box to keep password managers away (blanket)
+        // would lose the narrowing on its name box.
+        if (saysSecret.test(words(el))) return true;
+        try {
+          var s = getComputedStyle(el);
+          return (s.webkitTextSecurity || s.getPropertyValue('-webkit-text-security') || 'none') !== 'none';
+        } catch (e) { return true; }
+      }
+      // The name box of a sign-in, not its password box: what is typed in
+      // it narrows the accounts under it, as in Safari. A password box's
+      // text is never said, even one showing its password in clear.
+      function nameOf(el, verdict) {
+        // Reuse the password check from judge instead of finding the pair
+        // again. Still remember secret boxes even if the page changes them.
+        return !!verdict && !secretBox(el) && !verdict.password;
+      }
       // Where a frame's boxes are on the page: its frames' places added up.
       function offset() {
         var x = 0, y = 0;
@@ -1133,53 +1772,91 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (isFrame(el)) {
           var frame = formsOf(el);
           if (frame) { if (scrolled === true) frame.moved(); return; }
+          if (!framed && scrolled === true) {
+            var movedBox = window.__officeForms.frameBox();
+            if (movedBox) window.webkit.messageHandlers.officeForms.postMessage({ kind: 'frameMoved', box: movedBox });
+            return;
+          }
         }
         // The boxes are only looked for with the caret in one: this runs on
         // every frame of every scroll, and looking goes through the whole page.
         if (scrolled !== true || judged.el !== el) {
-          var seen = judge(el);
+          var seen = judge(el, judged.el === el && judged.verdict);
           var coded = !seen && codeBox(el);
-          judged = { el: el, verdict: seen, code: coded, sure: coded && saysCode(el),
-                     contact: !seen && !coded && window.__officeContacts === true ? contactBox(el) : null };
-          if (coded) codeAt = el;
+          generation = !seen && !coded ? generationFor(el) : null;
+          var c = !sameSiteFrame && !seen && !coded ? cardsOn() : null;
+          var card = c ? c.verdict(el) : null;
+          // What is in the box as the caret comes to it (a name the page
+          // or a fill put there); from then on only a real keystroke
+          // changes it (the input listener below), not a click or the
+          // page's own writing as the box is judged again.
+          var named = nameOf(el, seen);
+          var had = named ? (el === judged.el && judged.named ? judged.typed : String(el.value || '')) : '';
+          judged = { el: el, verdict: seen, named: named, typed: had, code: coded, sure: coded && sureCode(el), card: card,
+                     contact: !sameSiteFrame && !seen && !coded && !card && window.__officeContacts === true ? contactBox(el) : null };
+          if (!coded) { codeFieldID = null; codeCells = null; }
+          if (coded && !sameSiteFrame && (lastCode?.deref() !== el || !codeFieldID)) {
+            lastCode = remember(el);
+            codeFieldID = window.isSecureContext ? crypto.randomUUID() : null;
+            codeCells = codeFieldID ? cells(el) : null;
+          }
         }
         var verdict = judged.verdict;
         var code = judged.code;
         // A box for your name, email, phone or address: your card's
         // details hang from it.
         var contact = judged.contact;
+        // A box for a payment card: the cards saved in Manifold hang from it.
+        var card = judged.card;
         var rect = null;
         // A first step's name box: the accounts hang from it as from a
         // name box beside a password, and a pick puts in the name alone.
         var passwords = !!verdict;
         var name = !!(verdict && verdict.name);
         var wide = code ? judged.sure : !verdict || verdict.wide;
-        if (passwords || code || contact || forPasskeys(el)) {
-          var r = el.getBoundingClientRect(), at = framed ? offset() : { x: 0, y: 0 };
+        if (passwords || generation || code || contact || card || forPasskeys(el)) {
+          var r = el.getBoundingClientRect(), at = framed ? (sameSiteFrame ? { x: 0, y: 0 } : offset()) : { x: 0, y: 0 };
           if (at && r.width > 0 && r.height > 0) rect = { x: r.left + at.x, y: r.top + at.y, w: r.width, h: r.height };
         }
         var typing = editable(el);
+        // What is in the name box so far: the list keeps only the accounts
+        // whose name starts with it. Capped, as no account's name is longer.
+        // Judged a name box when the caret came, it is checked again before
+        // anything is said: one box can be a sign-in's name step and then its
+        // password step without the caret leaving it.
+        if (judged.named && secretBox(el)) { judged.named = false; judged.typed = ''; }
+        var typed = rect && judged.named ? judged.typed.slice(0, 256) : '';
         // A frame the caret has left says nothing: where it went speaks,
         // and would be talked over.
         if (framed && !rect && !document.hasFocus()) return;
-        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h : '');
+        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
         if (scrolled === true && now === said) return;
         said = now;
         if (rect && hungFrom && hungFrom !== el && contactScope(hungFrom) !== contactScope(el)) {
-          window.webkit.messageHandlers.officeForms.postMessage({ kind: 'focus', typing: typing, rect: null });
+          var clearMsg = { kind: 'focus', typing: typing, rect: null };
+          if (sameSiteFrame) clearMsg.ancestors = frameAncestors;
+          window.webkit.messageHandlers.officeForms.postMessage(clearMsg);
         }
         hungFrom = rect ? el : null;
-        window.webkit.messageHandlers.officeForms.postMessage({
+        var msg = {
           kind: 'focus',
           typing: typing,
           rect: rect,
           passwords: passwords,
+          generate: generation && generation.id,
+          needsAccount: !!(generation && generation.needsAccount),
           name: name,
           wide: wide,
           code: code,
+          codeFieldID: !sameSiteFrame && code && codeFieldID && visibleCodeTarget(el) ? codeFieldID : null,
           contact: contact,
-          box: contact ? boxId(el) : null
-        });
+          card: card,
+          box: card ? cards.idOf(el) : contact ? boxId(el) : null,
+          typed: typed
+        };
+        if (sameSiteFrame) msg.ancestors = frameAncestors;
+        else if (!framed && !rect && isFrame(el)) msg.inChildFrame = true;
+        window.webkit.messageHandlers.officeForms.postMessage(msg);
       }
 
       // The box moves when the page scrolls or the window changes size, and
@@ -1214,7 +1891,69 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       document.addEventListener('focusin', caret, true);
-      document.addEventListener('focusout', function () { setTimeout(caret, 0); }, true);
+      // Each keystroke in a sign-in's name box: the list under it narrows.
+      // The box isn't judged again (it hasn't moved), and a keystroke
+      // anywhere else costs nothing. Only a real keystroke, paste or the
+      // like changes what is said, never an input event the page sends
+      // itself; and the box is checked again first, as a password box's
+      // text is never read here.
+      // The box is read a beat after the keystroke, not as it lands: this
+      // listener runs before the page's own, and a page that turns the box
+      // into a password's as the first letter comes (its type, its dots)
+      // would otherwise have that letter said.
+      document.addEventListener('input', function (e) {
+        if (generation && boxOf(e) === judged.el) { caret(); return; }
+        if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el) return;
+        var el = judged.el;
+        if (secretBox(el)) { judged.named = false; judged.typed = ''; caret(true); return; }
+        setTimeout(function () {
+          if (judged.el !== el || !judged.named) return;
+          if (secretBox(el)) { judged.named = false; judged.typed = ''; }
+          else judged.typed = String(el.value || '');
+          caret(true);
+        }, 120);
+      }, true);
+      // Multi-step forms can reuse the focused input for the code step.
+      // Reclassify that input without moving focus or watching the whole DOM.
+      var purpose = new MutationObserver(function () { caret(); });
+      function watchPurpose() {
+        purpose.disconnect();
+        var el = active();
+        if (el && el.tagName === 'INPUT') purpose.observe(el, { attributes: true,
+          attributeFilter: ['type', 'autocomplete', 'name', 'id', 'aria-label', 'aria-labelledby', 'placeholder', 'readonly', 'disabled'] });
+      }
+      document.addEventListener('focusin', watchPurpose, true);
+      document.addEventListener('focusout', function () {
+        purpose.disconnect();
+        if (judged.verdict && judged.verdict.password) judged.verdict = null;
+      }, true);
+      watchPurpose();
+      // Leave ordinary input and composition to WebKit. When the system
+      // inserts a complete code into a one-character cell, distribute it
+      // before maxlength truncates it, using only the original digit row.
+      function insertCodeRow(e) {
+        if (!armedCodeField || !codeCells) return;
+        var codeAt = lastCode?.deref();
+        if (!e.isTrusted || !e.cancelable || e.defaultPrevented || e.isComposing ||
+            (e.type !== 'textInput' && e.inputType !== 'insertText' && e.inputType !== 'insertReplacementText') ||
+            !e.data || e.data.length !== codeCells.length || !/^[a-z0-9]+$/i.test(e.data) ||
+            boxOf(e) !== codeAt || active() !== codeAt || armedCodeField !== codeFieldID) return;
+        e.preventDefault();
+        window.__officeForms.code(e.data, armedCodeField);
+      }
+      // In WebKit a maxlength=1 input's beforeinput already contains just
+      // the first digit. Its preceding textInput still has the full string.
+      document.addEventListener('textInput', insertCodeRow, true);
+      document.addEventListener('beforeinput', insertCodeRow, true);
+      document.addEventListener('focusout', function (event) {
+        if (codeFieldID && boxOf(event) === lastCode?.deref()) {
+          window.webkit.messageHandlers.officeForms.postMessage({kind: 'codeBlur', field: codeFieldID});
+          codeFieldID = null;
+          armedCodeField = null;
+          codeCells = null;
+        }
+        setTimeout(caret, 0);
+      }, true);
       document.addEventListener('mouseup', function () { setTimeout(caret, 0); }, true);
       caret();
     })();

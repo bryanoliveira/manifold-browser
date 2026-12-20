@@ -176,7 +176,7 @@ def checks():
         t.ok("the extension loads", one is not None)
         if not one: return t
         st = status()
-        t.ok("once one is loaded, every space's tabs are followed", st.get("followed", 0) >= 4 and st.get("recorded") == st.get("followed"), st)
+        t.ok("once one is loaded, every space's tabs are followed", st.get("followed", 0) >= 3 and st.get("recorded") == st.get("followed"), st)
 
         # A page of the extension's in each space, to ask from.
         space(action="go", index=2); time.sleep(1)

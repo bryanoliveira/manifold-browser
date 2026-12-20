@@ -96,12 +96,30 @@ final class Archive: ObservableObject {
         save()
     }
 
+    /// Removes archived tabs closed at or after `cutoff` (or all when nil),
+    /// matching granular Clear History (#1835).
+    func clear(since cutoff: Date?) {
+        guard let cutoff else {
+            clear()
+            return
+        }
+        let kept = tabs.filter { $0.closed < cutoff }
+        guard kept.count != tabs.count else { return }
+        tabs = kept
+        save()
+    }
+
     /// What the list shows: past the month, nothing, even before anything
     /// is next added; and, with words typed, what has all of them in its
     /// title or address.
     func listed(matching hunt: String = "", now: Date = Date()) -> [Archived] {
         let words = hunt.lowercased().split(whereSeparator: \.isWhitespace)
-        return Archive.trimmed(tabs, now: now).filter { tab in
+        // Loading and adding already sort and cap the list. Only the
+        // cutoff moves while the archive sits open.
+        let since = now.addingTimeInterval(-Archive.lasts)
+        let fresh = tabs.prefix { $0.closed >= since }
+        if words.isEmpty { return Array(fresh) }
+        return fresh.filter { tab in
             let text = (tab.title + " " + tab.url.absoluteString).lowercased()
             return words.allSatisfy { text.contains($0) }
         }
@@ -155,7 +173,16 @@ extension Browser {
     /// History › Archived Tabs…, in a tab.
     var archiving: Bool {
         get { pageTab(.archive) != nil }
-        set { if newValue { show(InternalPage(.archive)) } else { putAway(.archive) } }
+        set {
+            if newValue {
+                // With the spaces out and Settings › Spaces' switch on,
+                // beside the tray instead (SpacesSpread.swift).
+                if !takenBySpread(.archive) { show(InternalPage(.archive)) }
+            } else {
+                leaveSpread(.archive)
+                putAway(.archive)
+            }
+        }
     }
 }
 

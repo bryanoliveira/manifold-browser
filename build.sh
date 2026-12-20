@@ -283,6 +283,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHumanReadableCopyright</key><string>© Office Commun · Search</string>
   <key>NSHighResolutionCapable</key><true/>
+  <!-- Delivered codes belong in marked one-time-code fields, never in
+       arbitrary text fields such as Manifold's address bar. -->
+  <key>NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac</key><true/>
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>Search.sdef</string>
   <!-- Handoff of web pages (Handoff.swift): a page picked up from another
@@ -360,6 +363,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <string>Websites you visit can ask to use your camera. Manifold asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Websites you visit can ask to use your microphone. Manifold asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
+  <!-- Speech recognition: a page's webkitSpeechRecognition (Google's voice
+       search, dictation on sites) goes through Apple's speech service, and
+       WebKit refuses it at once, service-not-allowed, in an app without this
+       sentence: Google then sent the mic's click to a support page (#2486).
+       WebKit still asks per site, and the microphone is asked as for any
+       page that wants it. -->
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Websites you visit can ask to turn what you say into text, as Google's voice search does. Apple's speech recognition turns your words into text, and the site gets that text.</string>
   <!-- Location: the first key is the one macOS has always read; the second
        is the one CoreLocation's requestWhenInUseAuthorization documents.
        Same sentence in both. -->
@@ -369,6 +380,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <string>Websites you visit can ask for your location. Manifold asks you each time a site does, unless you choose Always allow for it; Settings › Privacy forgets those choices.</string>
   <key>NSDownloadsFolderUsageDescription</key>
   <string>Files you download are saved to your Downloads folder.</string>
+  <!-- Settings › Appearance › Tabs › Spotify in the sidebar: macOS asks
+       before Manifold may send Apple events to the Spotify app, which is how
+       it says what plays. Spotify has a scripting dictionary of its own;
+       no account is connected. -->
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Manifold asks to control Spotify so the song playing there can show at the foot of the sidebar, with its pause and play.</string>
   <!-- Only once you turn on Settings › Passwords › Fill in your contact
        details: your own card, never anyone else's (MeCard.swift). -->
   <key>NSContactsUsageDescription</key>
@@ -553,6 +570,30 @@ $(cat "$ENTRY")"
   \"devtools\": [$ENTRIES]"
   echo "devtools: ${#DEVTOOLS_PACKAGES[@]} package(s) in the feed"
 }
+# ML-DSA-65, on top of the Developer ID signature (idea 1722): the private
+# key from SEARCH_MLDSA_KEY_FILE (a file scripts/mldsa-keygen wrote) or
+# SEARCH_MLDSA_KEYCHAIN (the service of a generic password holding the same
+# text), never from the repo. Asked for and not possible → stop. Once
+# Updater.postQuantumKey is set, ship insists on it.
+sign_postquantum() {
+  local PUBLIC
+  PUBLIC="$(sed -n 's/.*static let postQuantumKey = "\([A-Za-z0-9+/=]*\)".*/\1/p' Sources/Search/Updater.swift)"
+  if [ -n "${SEARCH_MLDSA_KEY_FILE:-}" ] || [ -n "${SEARCH_MLDSA_KEYCHAIN:-}" ]; then
+    [ -n "$PUBLIC" ] || { echo "asked to sign the feed with ML-DSA, but Updater.postQuantumKey is empty — paste the key scripts/mldsa-keygen printed" >&2; exit 1; }
+    if [ -n "${SEARCH_MLDSA_KEY_FILE:-}" ]; then
+      [ -r "$SEARCH_MLDSA_KEY_FILE" ] || { echo "SEARCH_MLDSA_KEY_FILE: can't read $SEARCH_MLDSA_KEY_FILE" >&2; exit 1; }
+      swift scripts/mldsa.swift sign "$1/appcast.json" "$1/appcast.json.mldsa65" "$PUBLIC" < "$SEARCH_MLDSA_KEY_FILE"
+    else
+      security find-generic-password -s "$SEARCH_MLDSA_KEYCHAIN" -w \
+        | swift scripts/mldsa.swift sign "$1/appcast.json" "$1/appcast.json.mldsa65" "$PUBLIC"
+    fi
+    [ -s "$1/appcast.json.mldsa65" ] || { echo "no ML-DSA signature came out — not packing the feed" >&2; exit 1; }
+    echo "signed (ML-DSA-65): $1/appcast.json.mldsa65"
+  elif [ -n "$PUBLIC" ] && [ "$STEP" = "ship" ]; then
+    echo "Updater.postQuantumKey is set: ship signs the feed with ML-DSA too — set SEARCH_MLDSA_KEY_FILE or SEARCH_MLDSA_KEYCHAIN" >&2
+    exit 1
+  fi
+}
 write_appcast() {
   local DMGSHA
   DMGSHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
@@ -581,7 +622,8 @@ JSON
     SIGNED="$(mktemp -d)"
     cp "$OUT/appcast.json" "$SIGNED/appcast.json"
     codesign --force --timestamp --sign "$IDENTITY" --identifier com.officecommun.search.appcast "$SIGNED/appcast.json"
-    ditto -c -k --sequesterRsrc "$SIGNED/appcast.json" "$OUT/appcast.json.zip"
+    sign_postquantum "$SIGNED"
+    ditto -c -k --sequesterRsrc "$SIGNED" "$OUT/appcast.json.zip"
     rm -rf "$SIGNED"
     echo "signed: $OUT/appcast.json.zip"
   fi

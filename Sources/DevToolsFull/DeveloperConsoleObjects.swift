@@ -372,8 +372,27 @@ enum ConsoleFormat {
     static func number(_ value: Double) -> String {
         if value.isNaN { return "NaN" }
         if value.isInfinite { return value < 0 ? "-Infinity" : "Infinity" }
-        if value == value.rounded(), abs(value) < 1e21 { return value == 0 && value.sign == .minus ? "-0" : String(Int64(value)) }
+        if value == value.rounded(), abs(value) < 1e21 {
+            if value == 0 && value.sign == .minus { return "-0" }
+            // Past Int64 (about 9.2e18) the conversion would trap; JavaScript
+            // still writes such a number out in full up to 1e21.
+            return Int64(exactly: value).map { String($0) } ?? whole(value)
+        }
         return String(value)
+    }
+
+    /// A whole number past Int64 as JavaScript writes it: its shortest digits,
+    /// then zeros (1.2345678901234567e20 is "123456789012345670000", not the
+    /// double's exact "123456789012345671680").
+    static func whole(_ value: Double) -> String {
+        let parts = String(value.magnitude).split(separator: "e")
+        guard parts.count == 2, let exponent = Int(parts[1]) else { return String(format: "%.0f", value) }
+        let mantissa = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+        var digits = String(mantissa[0])
+        if mantissa.count > 1, mantissa[1] != "0" { digits += mantissa[1] }
+        let places = mantissa[0].count + exponent
+        guard places >= digits.count else { return String(format: "%.0f", value) }
+        return (value < 0 ? "-" : "") + digits + String(repeating: "0", count: places - digits.count)
     }
 
     static func location(_ url: String, line: Int?) -> String {
@@ -552,11 +571,16 @@ enum ConsoleFormat {
             if property.subtype == "array" {
                 return property.value ?? "Array" + ((property.valuePreview?.size).map { "(\($0))" } ?? "")
             }
-            if let nested = property.valuePreview, property.subtype == nil,
-               nested.properties.count <= 3, !nested.properties.isEmpty {
-                return "{" + nested.properties.map { $0.name + ": " + ($0.type == "string" ? "'\($0.value ?? "")'" : $0.value ?? "…") }
-                    .joined(separator: ", ") + (nested.overflow ? ", …" : "") + "}"
+            // One level down Chrome abbreviates, as `(4) [1, {…}, h1, Map(1)]`:
+            // a plain object is {…}, an element its tag, a Map or Set its size.
+            if property.subtype == "node", let value = property.value {
+                return value.trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
             }
+            if ["map", "set", "weakmap", "weakset"].contains(property.subtype ?? ""),
+               let value = property.value, !value.contains("("), let size = property.valuePreview?.size {
+                return value + "(\(size))"
+            }
+            if property.subtype == nil, property.value == nil || property.value == "Object" { return "{…}" }
             return property.value ?? "{…}"
         default: return property.value ?? property.type
         }
@@ -1119,6 +1143,21 @@ final class DeveloperConsoleStore: ObservableObject {
         else { expanded.insert(key) }
     }
 
+    /// The console menu's Expand all and Collapse all: every group, and
+    /// every logged object's top level, opened or closed. `load` asks for
+    /// an opened object's properties.
+    func setAllExpanded(_ expand: Bool, lines: [DeveloperToolsSession.ConsoleLine],
+                        load: (ConsoleRemoteObject, String?) -> Void = { _, _ in }) {
+        toggledGroups = Set(lines.filter { ConsoleLayout.isGroupStart($0) && ($0.details?.type == "startGroupCollapsed") == expand }.map(\.id))
+        guard expand else { expanded = []; deepExpansion = [:]; return }
+        for line in lines {
+            let objects = ConsoleRowContent.objects(line, store: self)
+            guard !objects.isEmpty, expanded.insert(line.id.uuidString).inserted, objects.count == 1 else { continue }
+            load(objects[0], line.details?.targetID)
+        }
+    }
+
+
     func reset() {
         inspectedNodes = []
         expanded = []
@@ -1181,17 +1220,18 @@ extension DeveloperToolsSession {
         let nodes = consoleStore.inspectedNodes
         let gesture = consoleStore.settings.userActivation
         let place = consolePlace()
+        let prepared = DeveloperConsoleSyntax.prepare(expression, paused: paused || place["callFrameId"] != nil)
         let target = place["targetId"] as? String
         Task { [weak self] in
             guard let self else { return }
             do {
                 let token = UUID().uuidString
                 let reply = try await self.bridge("""
-                    const reply = await searchConsole.evaluate(expression, nodes, gesture, null, place);
+                    const reply = await searchConsole.evaluate(expression, nodes, gesture, null, place, awaited);
                     searchInspector.mark?.(token);
                     return reply;
                     """, [
-                    "expression": expression, "nodes": nodes, "gesture": gesture, "place": place, "token": token,
+                    "expression": prepared.expression, "awaited": prepared.awaited, "nodes": nodes, "gesture": gesture, "place": place, "token": token,
                 ]) as? [String: Any]
                 if reply?["contextReset"] as? Bool == true { self.consoleStore.context = nil }
                 guard let raw = reply?["value"] as? [String: Any] else { return }

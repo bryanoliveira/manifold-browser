@@ -19,6 +19,12 @@ enum PinRowLine: Identifiable {
         }
     }
 
+    var depth: Int {
+        switch self {
+        case .folder(_, let depth), .pin(_, let depth), .item(_, _, let depth): depth
+        }
+    }
+
     /// For the bench: what it is, how far in, and what it says.
     @MainActor var described: [Any] {
         switch self {
@@ -30,13 +36,14 @@ enum PinRowLine: Identifiable {
 }
 
 extension Browser {
-    /// This space's pin folders.
-    var pinFolders: [PinFolder] { PinFolders.folders(spaceID) }
+    /// This space's pin folders. None in a private window, which keeps no
+    /// pins: its home space's folders showed there, empty (#1930).
+    var pinFolders: [PinFolder] { privateWindow ? [] : PinFolders.folders(spaceID) }
 
     /// Whether the pinned rows are drawn in folders now: the switch on, the
     /// rows shown, and a folder to draw. With none, the rows are drawn as
     /// they always were.
-    var showsPinFolderRows: Bool { prefs.showsPinFolders && !pinFolders.isEmpty }
+    var showsPinFolderRows: Bool { prefs.showsPinFolders && !pinFolders.isEmpty && !hidesPins }
 
     /// The pinned rows as drawn, folders and all.
     func pinRowLines() -> [PinRowLine] {
@@ -45,16 +52,20 @@ extension Browser {
         let space = spaceID
         let folders = PinOrder.repaired(pinFolders, pins: rows.map { ($0.pinID ?? $0.id, $0.everywhere ? nil : $0.pinFolder) },
                                         space: space) { [weak self] in PinFolders.set(space, $0, from: self) }
-        return Browser.pinRowLines(rows, folders: folders, showing: activeID)
+        return Browser.pinRowLines(rows, folders: folders, showing: activeID, keepsOpen: prefs.folderKeepsOpen)
     }
 
     /// `showing`: the tab in front, drawn even inside a folded folder.
-    static func pinRowLines(_ rows: [Tab], folders: [PinFolder], showing: Tab.ID?) -> [PinRowLine] {
+    /// `keepsOpen`: Settings › Spaces & Pins › Open pins stay under a folded
+    /// folder; the pins open there (Tab.keptInView) are drawn under its
+    /// heading too. Off, nothing is worked out for it.
+    static func pinRowLines(_ rows: [Tab], folders: [PinFolder], showing: Tab.ID?, keepsOpen: Bool = false) -> [PinRowLine] {
         // Manifold: pins by their own ids, which folders follow (PinOrder.swift).
         let byID = Dictionary(rows.map { ($0.pinID ?? $0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let shown = showing.flatMap { id in rows.first { $0.id == id }.map { $0.pinID ?? $0.id } } ?? showing
+        let kept: Set<UUID> = keepsOpen ? Set(rows.filter(\.keptInView).map { $0.pinID ?? $0.id }) : []
         return PinTree.lines(pins: rows.map { ($0.pinID ?? $0.id, $0.everywhere ? nil : $0.pinFolder) },
-                             folders: folders, showing: shown)
+                             folders: folders, showing: shown, kept: kept)
             .compactMap { line -> PinRowLine? in
                 switch line {
                 case .folder(let folder, let depth): return .folder(folder, depth: depth)
@@ -62,6 +73,22 @@ extension Browser {
                 case .item(let item, let folder, let depth): return .item(item, folder: folder, depth: depth)
                 }
             }
+    }
+
+    /// A folded folder's pages as its peek lists them (PinTree.peek), none
+    /// while Settings › Spaces & Pins › Peek into folded folders is off. A
+    /// page on screen is being looked at now, as the session counts it.
+    func folderPeek(_ id: UUID) -> [Tab] {
+        guard prefs.pinFolderPeek, showsPinFolderRows else { return [] }
+        let rows = listedPins.filter { !$0.everywhere }
+        let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let visible = visibleTabIDs
+        let now = Date()
+        let pins = rows.map { tab -> (id: UUID, folder: UUID?, looked: Date?) in
+            let looked: Date? = visible.contains(tab.id) ? now : (tab.looked ? tab.touched : nil)
+            return (tab.id, tab.pinFolder, looked)
+        }
+        return PinTree.peek(id, pins: pins, folders: pinFolders).compactMap { byID[$0] }
     }
 
     /// A row's pins with the rows in the order their folders draw them:
@@ -85,6 +112,9 @@ extension Browser {
     }
 
     private func savePinFolders(_ folders: [PinFolder]) {
+        // A private window sees none (pinFolders), so whatever it would
+        // write is the home space's folders less all of them.
+        guard !privateWindow else { return }
         objectWillChange.send()
         PinFolders.set(spaceID, folders, from: self)
     }
@@ -102,6 +132,7 @@ extension Browser {
     @discardableResult
     func newPinFolder(named name: String = "New Folder", in parent: UUID? = nil, holding tab: Tab? = nil,
                       rename: Bool = true) -> UUID? {
+        guard !privateWindow else { return nil }
         var folders = pinFolders
         if let tab, !takesFolder(tab) { return nil }
         let asked = parent != nil
@@ -136,6 +167,15 @@ extension Browser {
         savePinFolders(folders)
     }
 
+    func setPinFolderColor(_ id: UUID, to index: Int) {
+        guard Spaces.colours.indices.contains(index) else { return }
+        var folders = pinFolders
+        let color = index == 0 ? nil : index
+        guard let at = folders.firstIndex(where: { $0.id == id }), folders[at].color != color else { return }
+        folders[at].color = color
+        savePinFolders(folders)
+    }
+
     /// Folded or opened, here and in every window.
     func setPinFolderFolded(_ id: UUID, _ folded: Bool) {
         var folders = pinFolders
@@ -149,15 +189,50 @@ extension Browser {
         setPinFolderFolded(id, !folder.collapsed)
     }
 
-    /// Delete Folder: what it held, folders and pins, goes up into the
-    /// folder that held it. No pin is closed.
-    func deletePinFolder(_ id: UUID) {
+    /// All folder IDs in the subtree rooted at `id` (the folder itself plus
+    /// every nested subfolder inside it).
+    func pinFolderSubtree(_ id: UUID) -> Set<UUID> {
+        PinTree.subtree(id, in: pinFolders).union([id])
+    }
+
+    /// Whether `id` or any nested subfolder inside it currently holds a pinned tab.
+    func hasPins(inFolder id: UUID) -> Bool {
+        let subtree = pinFolderSubtree(id)
+        return tabs.contains { $0.pin != nil && $0.pinFolder.map(subtree.contains) == true }
+    }
+
+    /// Delete Folder: by default what it held (subfolders and pins) moves up
+    /// into its parent folder and no pin is closed. With `deletingPins: true`
+    /// (#2006), the folder, any nested subfolders, and every pinned tab inside
+    /// them are deleted together as one batch for ⇧⌘T.
+    func deletePinFolder(_ id: UUID, deletingPins: Bool = false) {
         let folders = pinFolders
         guard let gone = folders.first(where: { $0.id == id }) else { return }
-        if editingPinFolder == id { editingPinFolder = nil }
-        LiveFolders.forget(id)
-        savePinFolders(PinTree.removing(id, folders: folders, pins: []).folders)
-        for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
+        if !deletingPins {
+            if editingPinFolder == id { editingPinFolder = nil }
+            LiveFolders.forget(id)
+            savePinFolders(PinTree.removing(id, folders: folders, pins: []).folders)
+            for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
+            arrangePinFolders()
+            writeSession(now: true)
+            return
+        }
+        let subtree = pinFolderSubtree(id)
+        if let editing = editingPinFolder, subtree.contains(editing) { editingPinFolder = nil }
+        for removed in subtree { LiveFolders.forget(removed) }
+        savePinFolders(folders.filter { !subtree.contains($0.id) })
+        let doomed = tabs.filter { $0.pin != nil && $0.pinFolder.map(subtree.contains) == true }
+        let onScreen = visibleTabIDs
+        closingTogether(.tabs) { _ in
+            // Close background pins first so nothing inside the folder wakes
+            // only to be closed right after.
+            for tab in doomed where !onScreen.contains(tab.id) && tabs.contains(where: { $0.id == tab.id }) {
+                deletePin(tab)
+            }
+            for tab in doomed where onScreen.contains(tab.id) && tabs.contains(where: { $0.id == tab.id }) {
+                deletePin(tab)
+            }
+        }
         arrangePinFolders()
         writeSession(now: true)
     }

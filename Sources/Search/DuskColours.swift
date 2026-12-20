@@ -21,6 +21,8 @@ import Foundation
 enum DuskColours {
     /// Where the engine goes in the page script (Dusk.script).
     static let slot = "/*COLOURS*/"
+    /// Where the engine learns whether pages are on the glass.
+    static let glassSlot = "/*GLASSPAGES*/false"
 
     /// A function of the page script's, called once per page with the
     /// document and the page script's own sheets, which aren't the page's.
@@ -31,9 +33,16 @@ enum DuskColours {
       // --office-dusk-keep says: 1 on what is laid over a picture (see the
       // page script's frames), where dark writing on a light photo must
       // stay dark, and nothing everywhere else.
-      var curve = function (to) {
-        return function (v) { return 'oklch(from ' + v + ' calc(' + to + ' + (l - (' + to + ')) * var(--office-dusk-keep, 0)) c h / alpha)'; };
+      var curve = function (to, a) {
+        return function (v) { return 'oklch(from ' + v + ' calc(' + to + ' + (l - (' + to + ')) * var(--office-dusk-keep, 0)) c h / ' + (a || 'alpha') + ')'; };
       };
+      // Pages on the glass (Glass.swift): a ground that was white or nearly
+      // goes clear rather than dark, as Dark Reader with Zen Internet does
+      // in Zen, so the glass shows where the site had its paper. Darker or
+      // coloured grounds still go dark; an icon painted through a mask, and
+      // anything laid over a picture, keep theirs.
+      var glass = /*GLASSPAGES*/false;
+      var clearing = glass ? 'calc(alpha * max(var(--office-dusk-mask, 0), var(--office-dusk-keep, 0), clamp(0, (0.93 - l) * 20, 1)))' : null;
       // Writing: dark goes light, light stays light. Black lands at 0.87.
       var fg = 'max(0.25 + l * 0.75, 0.87 - l * 0.5)';
       // A ground: light goes dark, dark stays dark. White lands at 0.2. A
@@ -44,7 +53,7 @@ enum DuskColours {
       // any rule that gives a mask, turns its ground into writing, whichever
       // rule the colour came from.
       var bg = 'min(l, min(l * 0.8, 0.6 - l * 0.4) + c * 1.2)';
-      var BG = curve('(' + bg + ' + (' + fg + ' - ' + bg + ') * var(--office-dusk-mask, 0))');
+      var BG = curve('(' + bg + ' + (' + fg + ' - ' + bg + ') * var(--office-dusk-mask, 0))', clearing);
       var FG = curve(fg);
       // A line: between the two, so a border still shows on its ground.
       var LINE = curve('min(l * 0.9, 0.75 - l * 0.45)');
@@ -256,9 +265,14 @@ enum DuskColours {
       // reach in there either: each root gets twins of its own, beside its
       // own sheets, and our ground, marks and stillness too.
       var roots = [doc], rooted = new WeakSet();
+      // WebKit lists a root's adopted sheets in its styleSheets too (Safari
+      // 26), ours among them: they are left out of both, or every twin was
+      // twinned again on the next look, each time longer, until the page ran
+      // out of budget and every site was left to the filter.
       var sources = function (root) {
-        var list = [].slice.call(root.styleSheets);
-        root.adoptedStyleSheets.forEach(function (s) { if (!mine.has(s)) list.push(s); });
+        var list = [];
+        [].forEach.call(root.styleSheets, function (s) { if (!mine.has(s)) list.push(s); });
+        root.adoptedStyleSheets.forEach(function (s) { if (!mine.has(s) && list.indexOf(s) < 0) list.push(s); });
         return list;
       };
 
@@ -310,7 +324,10 @@ enum DuskColours {
       // they start as, which is no colour of its own.
       var htmlSides = sides.filter(function (side) { return side[0] !== 'fill' && side[0] !== 'stroke'; });
       var inherited = { color: true, fill: true, stroke: true };
-      var base = ':root { color-scheme: dark !important; }'
+      // A frame keeps the scheme it had: one whose document's scheme isn't
+      // its frame's is given an opaque canvas, and a light frame inside a
+      // page turned dark was a white box (Google's sign-in prompt).
+      var base = ':root { color-scheme: dark !important; } :where(iframe) { color-scheme: normal; }'
         + '[data-office-dusk-over] { --office-dusk-keep: 1; }'
         + 'img[data-office-dusk-icon] { filter: invert(1) hue-rotate(180deg) !important; }'
         // What paint finds, one rule a part, written once: the colour itself
@@ -571,12 +588,24 @@ enum DuskColours {
         return present;
       };
 
+      var strip = function (root) {
+        root.adoptedStyleSheets = root.adoptedStyleSheets.filter(function (s) { return !mine.has(s) || others.indexOf(s) >= 0; });
+      };
+
       var refresh = function () {
         if (!started || over) return;
         took.refreshes++;
         var t = performance.now();
-        // A root whose host has left the page goes with it.
-        roots = roots.filter(function (r) { return r === doc || r.host.isConnected; });
+        // A page can bring the same host back with different styles. Remove our
+        // sheets while we still know which are ours, so they cannot become sources.
+        roots = roots.filter(function (r) {
+          if (r === doc || r.host.isConnected) return true;
+          strip(r);
+          rooted.delete(r);
+          var observer = observers.get(r);
+          if (observer) { observer.disconnect(); observers.delete(r); }
+          return false;
+        });
         var gone = forget(current());
         roots.forEach(function (root) {
           if (over) return;
@@ -615,7 +644,7 @@ enum DuskColours {
       // without touching the markup are looked for once a second in that
       // time. What stays for the page's life is small: the <head>, for a
       // new sheet, and a sheet's load.
-      var observers = [], ticker = 0, until = 0, awake = false, SPELL = 10000;
+      var observers = new Map(), ticker = 0, until = 0, awake = false, SPELL = 10000;
       var wake = function () {
         if (over) return;
         until = performance.now() + SPELL;
@@ -633,7 +662,7 @@ enum DuskColours {
         awake = false;
         clearInterval(ticker);
         observers.forEach(function (o) { o.disconnect(); });
-        observers = [];
+        observers.clear();
       };
       var rest = function () {
         unwatch();
@@ -651,9 +680,7 @@ enum DuskColours {
         twins.forEach(function (t) { gone.push(t.sheet); });
         twins.clear();
         // Not even the disabled sheets stay in the page's roots.
-        roots.forEach(function (root) {
-          root.adoptedStyleSheets = root.adoptedStyleSheets.filter(function (s) { return !mine.has(s) || others.indexOf(s) >= 0; });
-        });
+        roots.forEach(strip);
         release(gone);
         marks.replaceSync('');
         ground.replaceSync('');
@@ -737,7 +764,7 @@ enum DuskColours {
         var o = new MutationObserver(changed);
         o.observe(root, { childList: true, subtree: true, characterData: true,
                           attributes: true, attributeFilter: ['style', 'bgcolor', 'text', 'color', 'fill', 'stroke'] });
-        observers.push(o);
+        observers.set(root, o);
       };
 
       var head = null;

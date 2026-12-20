@@ -33,10 +33,8 @@ enum ColumnMemo {
         var squarePins: [Tab]?
         var listedPins: [Tab]?
         var displayed: [Tab]?
-        var grouping: [UUID?: [Tab]]?
         var loose: [Tab]?
         var order: [Tab.ID]?
-        var active: Tab??
         var visible: [String: [Tab]] = [:]
         init(_ browser: Browser, generation: Int, settings: [Bool]) {
             self.browser = browser
@@ -101,16 +99,6 @@ enum ColumnMemo {
         return made
     }
 
-    /// The row's loose tabs by the group each is shown in (Browser.grouping
-    /// of the whole row).
-    static func grouping(_ browser: Browser, _ work: () -> [UUID?: [Tab]]) -> [UUID?: [Tab]] {
-        guard on else { return work() }
-        let entry = entry(browser)
-        if let kept = entry.grouping { return kept }
-        let made = work()
-        entry.grouping = made
-        return made
-    }
 
     /// The tabs on show in no group and not pinned (the column's `looseTabs`).
     static func loose(_ browser: Browser, _ work: () -> [Tab]) -> [Tab] {
@@ -135,16 +123,6 @@ enum ColumnMemo {
         return made
     }
 
-    /// The tab in front (Browser.active), which the window, its menus and
-    /// the column each look for many times a drawing.
-    static func active(_ browser: Browser, _ work: () -> Tab?) -> Tab? {
-        guard on else { return work() }
-        let entry = entry(browser)
-        if let kept = entry.active { return kept }
-        let made = work()
-        entry.active = .some(made)
-        return made
-    }
 
     /// The row's order, by id, for the column's animation of it.
     static func order(_ browser: Browser) -> [Tab.ID] {

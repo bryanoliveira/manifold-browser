@@ -26,6 +26,9 @@ private final class TestWindow: NSWindow {
 final class StageFullScreenTests: XCTestCase {
     private var ended = 0
     private var chromeBack = 0
+    private var fronted: [WKWebView] = []
+    /// The pages of this test's tabs, as Browsers.all's are to the app.
+    private var tabs: [LentPage] = []
 
     override class func setUp() {
         TestWorld.enter()
@@ -33,14 +36,26 @@ final class StageFullScreenTests: XCTestCase {
     }
 
     private func page() -> LentPage {
-        LentPage(frame: .zero, configuration: WKWebViewConfiguration())
+        let page = LentPage(frame: .zero, configuration: WKWebViewConfiguration())
+        tabs.append(page)
+        return page
     }
 
-    private func stage() -> (StageView, TestWindow) {
+    /// A tab closed: its page is no tab's any more.
+    private func close(_ page: LentPage) {
+        tabs.removeAll { $0 === page }
+    }
+
+    private func stage(keepsWindow: Bool = false) -> (StageView, TestWindow) {
         _ = NSApplication.shared
         let stage = StageView(frame: CGRect(x: 0, y: 0, width: 1000, height: 500))
         stage.endFullScreen = { [weak self] _ in self?.ended += 1 }
         stage.chromeBack = { [weak self] _ in self?.chromeBack += 1 }
+        stage.keepsWindow = { keepsWindow }
+        stage.bringFront = { [weak self] in self?.fronted.append($0) }
+        stage.anyPageAway = { [weak self] in
+            self?.tabs.contains { $0.fullscreenState != .notInFullscreen } ?? false
+        }
         let window = TestWindow(contentRect: CGRect(x: -20_000, y: -20_000, width: 1000, height: 500),
                                 styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -49,16 +64,19 @@ final class StageFullScreenTests: XCTestCase {
         return (stage, window)
     }
 
-    /// What is put off until the layout is over.
-    private func turn() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    /// What is put off until the layout is over (DispatchQueue.main.async).
+    /// Awaited, not a run loop turned by hand: the test's body runs as a
+    /// block on the main queue, and the blocks it waits for queue behind it
+    /// however long the run loop is turned (see WakeLatencyTests.spin).
+    private func turn() async {
+        try? await Task.sleep(for: .milliseconds(20))
     }
 
     /// The tab left for another while its video stays full screen, then
     /// chosen again in this window: the other tab's page goes, the column
     /// comes back, full screen is asked to end, and the page returns at the
     /// stage's size with the keys when WebKit lets it go.
-    func testATabFullScreenElsewhereChosenAgainComesHome() {
+    func testATabFullScreenElsewhereChosenAgainComesHome() async {
         let (stage, host) = stage()
         defer { host.close() }
         let other = page()
@@ -73,7 +91,7 @@ final class StageFullScreenTests: XCTestCase {
 
         stage.show(video)
         XCTAssertNil(other.superview, "the last tab's page stayed on the stage")
-        turn()
+        await turn()
         XCTAssertEqual(chromeBack, 1)
         XCTAssertEqual(ended, 1)
         XCTAssertTrue(video.superview === elsewhere, "taken from WebKit before it let go")
@@ -91,7 +109,7 @@ final class StageFullScreenTests: XCTestCase {
 
     /// Full screen that doesn't end: the column is back all the same, so
     /// the window is never left without a way out.
-    func testAFullScreenThatDoesNotEndStillGivesTheColumnBack() {
+    func testAFullScreenThatDoesNotEndStillGivesTheColumnBack() async {
         let (stage, host) = stage()
         defer { host.close() }
         let elsewhere = NSView()
@@ -100,14 +118,14 @@ final class StageFullScreenTests: XCTestCase {
         video.lent = .inFullscreen
 
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(chromeBack, 1)
         XCTAssertTrue(video.superview === elsewhere)
     }
 
     /// Landing on the tab from the video's own Space, by a link it opened or
     /// a popup closing itself: the video goes on, and comes home when left.
-    func testChosenFromTheVideosOwnSpaceTheVideoGoesOn() {
+    func testChosenFromTheVideosOwnSpaceTheVideoGoesOn() async {
         let (stage, host) = stage()
         defer { host.close() }
         host.key = false
@@ -117,7 +135,7 @@ final class StageFullScreenTests: XCTestCase {
         video.lent = .inFullscreen
 
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(ended, 0)
         XCTAssertEqual(chromeBack, 1)
 
@@ -129,7 +147,7 @@ final class StageFullScreenTests: XCTestCase {
 
     /// Chosen while still on its way in: asked again once it is there, when
     /// the page has a full-screen element to leave.
-    func testChosenOnItsWayInIsAskedAgainOnceThere() {
+    func testChosenOnItsWayInIsAskedAgainOnceThere() async {
         let (stage, host) = stage()
         defer { host.close() }
         let elsewhere = NSView()
@@ -138,10 +156,10 @@ final class StageFullScreenTests: XCTestCase {
         video.lent = .enteringFullscreen
 
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(ended, 1)
         video.lent = .inFullscreen
-        turn()
+        await turn()
         XCTAssertEqual(ended, 2)
         XCTAssertEqual(chromeBack, 2)
     }
@@ -149,7 +167,7 @@ final class StageFullScreenTests: XCTestCase {
     /// The ordinary full screen: a placeholder is on the stage, and only the
     /// page's own way out ends it, even when the stage is told to show it
     /// again.
-    func testAPageWithItsPlaceholderHereIsLeftFullScreen() {
+    func testAPageWithItsPlaceholderHereIsLeftFullScreen() async {
         let (stage, host) = stage()
         defer { host.close() }
         let elsewhere = NSView()
@@ -162,7 +180,7 @@ final class StageFullScreenTests: XCTestCase {
         stage.show(video)
         stage.frame.size.width = 900
         stage.layoutSubtreeIfNeeded()
-        turn()
+        await turn()
         XCTAssertEqual(ended, 0)
         XCTAssertEqual(chromeBack, 0)
         XCTAssertTrue(placeholder.superview === stage)
@@ -228,7 +246,7 @@ final class StageFullScreenTests: XCTestCase {
     /// chosen again in this window: not its placeholder alone, white where
     /// the video was (idea 936), but full screen asked to end, the column
     /// back, and the page home at the stage's size with the keys.
-    func testAVideoStillFullScreenChosenAgainComesHome() {
+    func testAVideoStillFullScreenChosenAgainComesHome() async {
         let (stage, host) = stage()
         defer { host.close() }
         let (video, placeholder, _) = fullScreen(on: stage)
@@ -237,7 +255,7 @@ final class StageFullScreenTests: XCTestCase {
         stage.layoutSubtreeIfNeeded()
 
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(ended, 1, "full screen was never asked to end")
         XCTAssertEqual(chromeBack, 1)
         XCTAssertNil(other.superview, "the last tab's page stayed on the stage")
@@ -250,17 +268,46 @@ final class StageFullScreenTests: XCTestCase {
         XCTAssertTrue(host.firstResponder === video, "came home without the keys")
     }
 
-    /// The same with Settings › Keep the window in use during full screen.
-    func testAVideoStillFullScreenChosenAgainComesHomeKeepingTheWindow() {
-        let was = Shared.prefs.keepsWindow
-        Shared.prefs.keepsWindow = true
-        defer { Shared.prefs.keepsWindow = was }
-        testAVideoStillFullScreenChosenAgainComesHome()
+    func testChoosingTheVideoTabWithKeepsWindowOnFrontsTheVideo() async {
+        let (stage, host) = stage(keepsWindow: true)
+        defer { host.close() }
+        let (video, placeholder, elsewhere) = fullScreen(on: stage)
+        stage.show(page())
+        stage.layoutSubtreeIfNeeded()
+
+        stage.show(video)
+        await turn()
+        XCTAssertEqual(fronted.count, 1)
+        XCTAssertTrue(fronted.first === video)
+        XCTAssertEqual(ended, 0)
+        XCTAssertEqual(chromeBack, 0)
+        XCTAssertTrue(video.superview === elsewhere)
+
+        host.makeFirstResponder(nil)
+        comeOut(video, placeholder: placeholder)
+        XCTAssertTrue(video.superview === stage)
+        XCTAssertEqual(video.frame, stage.bounds)
+        XCTAssertTrue(host.firstResponder === video)
+    }
+
+    func testChoosingTheVideoTabWithKeepsWindowOffAsksItToComeHome() async {
+        let (stage, host) = stage(keepsWindow: false)
+        defer { host.close() }
+        let (video, _, elsewhere) = fullScreen(on: stage)
+        stage.show(page())
+        stage.layoutSubtreeIfNeeded()
+
+        stage.show(video)
+        await turn()
+        XCTAssertTrue(fronted.isEmpty)
+        XCTAssertEqual(ended, 1)
+        XCTAssertEqual(chromeBack, 1)
+        XCTAssertTrue(video.superview === elsewhere)
     }
 
     /// Chosen again from the video's own Space, by a link it opened: the
     /// video goes on, and comes home to its placeholder when it ends.
-    func testAVideoLeftAndChosenFromItsOwnSpaceGoesOn() {
+    func testAVideoLeftAndChosenFromItsOwnSpaceGoesOn() async {
         let (stage, host) = stage()
         defer { host.close() }
         let (video, placeholder, _) = fullScreen(on: stage)
@@ -268,7 +315,7 @@ final class StageFullScreenTests: XCTestCase {
         stage.layoutSubtreeIfNeeded()
         host.key = false
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(ended, 0)
         comeOut(video, placeholder: placeholder)
         XCTAssertTrue(video.superview === stage)
@@ -276,7 +323,7 @@ final class StageFullScreenTests: XCTestCase {
     }
 
     /// On its way in, still on the stage: nothing is stranded yet.
-    func testAPageStillOnTheStageIsLeftAlone() {
+    func testAPageStillOnTheStageIsLeftAlone() async {
         let (stage, host) = stage()
         defer { host.close() }
         let video = page()
@@ -284,9 +331,83 @@ final class StageFullScreenTests: XCTestCase {
         video.lent = .enteringFullscreen
 
         stage.show(video)
-        turn()
+        await turn()
         XCTAssertEqual(ended, 0)
         XCTAssertEqual(chromeBack, 0)
         XCTAssertTrue(video.superview === stage)
+    }
+
+    /// The tab whose video is full screen closed from the tab bar while
+    /// another is shown: its placeholder stood for nothing any more, and
+    /// stayed under every blank tab until Search was quit.
+    func testAVideosPlaceholderGoesWithItsTab() {
+        let (stage, host) = stage()
+        defer { host.close() }
+        let (video, placeholder, _) = fullScreen(on: stage)
+        stage.show(page())
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertTrue(placeholder.superview === stage)
+
+        // Torn down as Tab.tearDown does, WebKit never finishing its way out.
+        close(video)
+        video.removeFromSuperview()
+        stage.show(nil)
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertNil(placeholder.superview, "a closed tab's placeholder stayed under the blank tab")
+        XCTAssertTrue(stage.subviews.isEmpty)
+    }
+
+    /// Home behind another tab, under its placeholder, before WebKit has
+    /// painted it and taken the placeholder away: the page stays in the
+    /// window, unseen and out of reach, until then, and then goes.
+    func testAVideoHomeBehindAnotherTabWaitsForWebKit() async {
+        let (stage, host) = stage()
+        defer { host.close() }
+        let (video, placeholder, _) = fullScreen(on: stage)
+        let other = page()
+        stage.show(other)
+        stage.layoutSubtreeIfNeeded()
+
+        video.lent = .exitingFullscreen
+        video.removeFromSuperview()
+        video.frame = placeholder.frame
+        stage.addSubview(video, positioned: .below, relativeTo: placeholder)
+        video.lent = .notInFullscreen
+        // As the tab's own watch does, home from full screen (Tab.build).
+        stage.needsLayout = true
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertTrue(video.superview === stage, "taken out of the window before it could paint")
+        XCTAssertEqual(video.alphaValue, 0, "seen over the tab in front")
+        XCTAssertTrue(placeholder.superview === stage)
+        XCTAssertFalse(stage.hitTest(NSPoint(x: 10, y: 10)).map { $0 === video || $0.isDescendant(of: video) } ?? false)
+
+        placeholder.removeFromSuperview()
+        await turn()
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertNil(video.superview, "kept after WebKit was done with it")
+        XCTAssertTrue(other.superview === stage)
+    }
+
+    /// WebKit never done with it: page and placeholder go all the same.
+    func testAVideoHomeThatWebKitNeverFinishesGoesAfterAMoment() {
+        let (stage, host) = stage()
+        defer { host.close() }
+        let (video, placeholder, _) = fullScreen(on: stage)
+        stage.show(page())
+        stage.layoutSubtreeIfNeeded()
+
+        video.lent = .exitingFullscreen
+        video.removeFromSuperview()
+        stage.addSubview(video, positioned: .below, relativeTo: placeholder)
+        video.lent = .notInFullscreen
+        // As the tab's own watch does, home from full screen (Tab.build).
+        stage.needsLayout = true
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertTrue(video.superview === stage)
+
+        RunLoop.main.run(until: Date().addingTimeInterval(2.2))
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertNil(video.superview)
+        XCTAssertNil(placeholder.superview, "left under the tab in front for good")
     }
 }

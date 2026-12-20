@@ -31,6 +31,102 @@ final class TabSelectionTests: XCTestCase {
         XCTAssertTrue(browser.selectedTabIDs.isEmpty)
     }
 
+    func testCopyAddressUsesMultipleSelectedTabsOnlyWhenEnabled() {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = makeBrowser()
+        let prefs = browser.prefs
+        let saved = prefs.copiesSelectedTabAddresses
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            prefs.copiesSelectedTabAddresses = saved
+            board.releaseGlobally()
+        }
+        let tabs = browser.shownTabs
+        browser.extendTabSelection(to: tabs[2], modifiers: .command)
+        browser.extendTabSelection(to: tabs[3], modifiers: .command)
+        browser.extendTabSelection(to: tabs[0], modifiers: .command)
+
+        prefs.copiesSelectedTabAddresses = false
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://four.example/")
+
+        prefs.copiesSelectedTabAddresses = true
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://one.example/\nhttps://three.example/")
+
+        browser.copyAddress(of: tabs[1], to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://two.example/")
+        browser.copySelectedTabLinks(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://one.example/\nhttps://three.example/")
+
+        browser.clearTabSelection()
+        browser.extendTabSelection(to: tabs[1], modifiers: .shift)
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://two.example/\nhttps://three.example/\nhttps://four.example/")
+
+        browser.extendTabSelection(to: tabs[2], modifiers: .command)
+        browser.extendTabSelection(to: tabs[3], modifiers: .command)
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://four.example/")
+    }
+
+    func testCopyAddressFallsBackWhenSelectedTabsHaveFewerThanTwoAddresses() {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = makeBrowser()
+        let prefs = browser.prefs
+        let saved = (prefs.copiesSelectedTabAddresses, prefs.newTabEveryTime)
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            prefs.copiesSelectedTabAddresses = saved.0
+            prefs.newTabEveryTime = saved.1
+            board.releaseGlobally()
+        }
+        prefs.copiesSelectedTabAddresses = true
+        prefs.newTabEveryTime = true
+        let tabs = browser.shownTabs
+        let front = tabs[3]
+        let firstBlank = browser.newTab()
+        let secondBlank = browser.newTab()
+        browser.select(front)
+
+        browser.extendTabSelection(to: firstBlank, modifiers: .command)
+        browser.extendTabSelection(to: secondBlank, modifiers: .command)
+        browser.extendTabSelection(to: front, modifiers: .command)
+        XCTAssertEqual(browser.visibleSelectedTabCount, 2)
+        XCTAssertEqual(browser.selectedTabLinkCount, 0)
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://four.example/")
+
+        browser.extendTabSelection(to: secondBlank, modifiers: .command)
+        browser.extendTabSelection(to: tabs[0], modifiers: .command)
+        XCTAssertEqual(browser.visibleSelectedTabCount, 2)
+        XCTAssertEqual(browser.selectedTabLinkCount, 1)
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://four.example/")
+
+        browser.extendTabSelection(to: tabs[1], modifiers: .command)
+        browser.copyAddress(to: board)
+        XCTAssertEqual(board.string(forType: .string), "https://one.example/\nhttps://two.example/")
+    }
+
+    /// Tab › Pin Tab and Pin Tab as Row, with several picked, pin
+    /// them all, as their right-click menu does; alone, the tab in front (#1692).
+    func testPinTargetsAreThePickedTabsWithTheOneInFront() {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = makeBrowser()
+        let tabs = browser.shownTabs
+        browser.select(tabs[3])
+        XCTAssertEqual(browser.pinTargets().map(\.id), [tabs[3].id])
+        browser.extendTabSelection(to: tabs[1], modifiers: .shift)
+        XCTAssertEqual(Set(browser.pinTargets().map(\.id)), Set([tabs[1].id, tabs[2].id, tabs[3].id]))
+        for each in browser.pinTargets() { browser.pin(each, listed: true) }
+        XCTAssertTrue([tabs[1], tabs[2], tabs[3]].allSatisfy { $0.pin != nil && $0.listed })
+        XCTAssertNil(tabs[0].pin)
+    }
+
     func testBothSplitHalvesCanBeSelectedAndRangesIncludeBoth() {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)

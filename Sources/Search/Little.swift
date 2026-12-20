@@ -34,6 +34,11 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// The space chosen for its page (see Links.open), whose sign-ins it
     /// loaded with; nil for the space of the window it was opened for.
     let chosenSpace: UUID?
+    /// The space whose sign-ins its page loaded with, fixed when it opens:
+    /// a later switch in the window it was opened for, or a rehome, leaves
+    /// the page's sign-ins as they were. A script reads it as the window's
+    /// `space` (Scripting.swift).
+    let loadedSpace: UUID
     private let window: NSWindow
     private var kept = false
     /// Placed a step down from another one, not where anybody put it: the
@@ -42,6 +47,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     private var cascaded = false
     /// What it says for a moment at its foot: "Address copied".
     private let note = LittleNote()
+    /// The list of other spaces under Open in's chevron.
+    let spaces = LittleSpaces()
     /// No smaller than this, by hand or from a kept place.
     private static let smallest = NSSize(width: 420, height: 320)
 
@@ -62,8 +69,13 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Not in the row until kept: extensions are told of it here, as of a
         // peek (see Extensions.openedAside). A tab lifted from the row is
         // told once the row has let it go (Extensions.follow), not twice.
-        if #available(macOS 15.4, *), !lifted { Extensions.shared.openedAside(tab) }
-        let little = LittleWindow(tab: tab, browser: browser, space: space)
+        if #available(macOS 15.4, *), !lifted { Extensions.of(browser.profileID).openedAside(tab) }
+        // A page a small window's page opened has its opener's sign-ins
+        // (WebKit hands it the opener's configuration), whatever space the
+        // browser's window shows by now; a lifted tab has its row's.
+        let opener = lifted ? nil : tab.opener.flatMap(holding)
+        let little = LittleWindow(tab: tab, browser: browser, space: space,
+                                  loaded: space ?? opener?.loadedSpace ?? browser.spaceID)
         little.lifted = lifted
         little.liftedSpace = lifted ? browser.spaceID : nil
         // A tab from the row has its own history: back from its first page
@@ -81,11 +93,16 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         watch()
         // Never a test run's in front: a probe started hidden stays off every screen.
         guard front, !Store.testing else { return }
-        little.window.makeKeyAndOrderFront(nil)
+        // On the desktop you are on, another app's full screen too (see
+        // `behavior`), never a switch to the desktop Search last had.
+        OneWindow.onActiveSpace(little.window, after: nil) { little.window.makeKeyAndOrderFront(nil) }
+        little.came(over: StayBehind.takeCameOver())
         // Asked again if the app in front didn't hand the front over: the
         // address field from any app is a panel that never made Search the
         // app in front, so a plain activate() left the window behind (#1494).
-        Links.comeForward()
+        // This window alone: the browser's stay behind the app it came
+        // from (idea 1675).
+        Links.comeForward(alone: true)
     }
 
     /// The small windows open now, newest last — for the bench.
@@ -93,6 +110,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// Closed as its button closes it — for the bench.
     func close() { window.performClose(nil) }
+
+    /// What it draws, for the bench's picture of it.
+    var contentView: NSView? { window.contentView }
 
     /// Its window, for the bench to press keys on, and what its foot says.
     var windowNumber: Int { window.windowNumber }
@@ -129,9 +149,29 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     static func rehome(from leaving: Browser, to heir: Browser) {
         for little in open where little.browser === leaving {
             little.browser = heir
+            // Its page's delegate too, or a crash there reached the
+            // closed window, or nobody, and the page stayed white.
+            // Only the delegate: prepare would undo the handlers this window
+            // set on the tab after it (leave, onZoom).
+            little.tab.delegate = heir
             if let space = little.liftedSpace, !heir.spaces.contains(where: { $0.id == space }) {
                 little.liftedSpace = heir.spaceID
             }
+        }
+    }
+
+    /// A space's sign-ins changed: a small window whose page loaded in it
+    /// opens again with the space's other store, as its tabs in the windows
+    /// do (see Browser.setSpaceSignIns).
+    static func rehome(in space: UUID) {
+        for little in open where little.loadedSpace == space {
+            // An extension's page has its own configuration, as Move to
+            // Space leaves it: not a site whose sign-ins the space holds.
+            guard little.tab.address.flatMap({ Browser.extensionHost(of: $0) }) == nil else { continue }
+            little.tab.rehome(in: space, includingBench: true)
+            // Its page is drawn here, not by the row: build the new view
+            // now, rather than leave the window blank until something asks.
+            _ = little.tab.wake()
         }
     }
 
@@ -163,13 +203,95 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// on a screen — for the bench.
     private(set) static var fronted: Tab.ID?
 
+    /// The last one ⌘P printed on a test run, which shows no print sheet.
+    private(set) static var printed: Tab.ID?
+
     /// In front, with the keys, as a click on it would leave it.
     func front() {
         guard !Store.testing else { return LittleWindow.fronted = tab.id }
         if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
-        Links.comeForward()
+        OneWindow.onActiveSpace(window, after: nil) { window.makeKeyAndOrderFront(nil) }
+        if let app = StayBehind.takeCameOver() { came(over: app) }
+        Links.comeForward(alone: true)
     }
+
+    /// The app it was opened over for a link, to hand the front back to
+    /// when it closes (reported by email): closed, the Mac made the
+    /// browser's window key and brought it over the app you were in. Nil
+    /// once a browser window has been used meanwhile, and for one opened
+    /// from inside Search: closing it then leaves Search as it is.
+    private(set) var cameOver: pid_t?
+    private var cameOverAt: TimeInterval = 0
+
+    /// Opened over `app`, now or at `at` (the bench's clock).
+    func came(over app: pid_t?, at: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        cameOver = app
+        cameOverAt = at
+    }
+
+    /// A browser window made key: the person went to the browser, so a
+    /// small window closed after that leaves Search in front. Not in the
+    /// moment the small window comes in, when macOS may make the browser's
+    /// window key on its way (see StayBehind).
+    static func browserWindowBecameKey(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        for little in open where little.cameOver != nil && now - little.cameOverAt >= StayBehind.window {
+            little.cameOver = nil
+        }
+    }
+
+    /// Whom closing a small window hands the front back to: the app it came
+    /// over, when it is the window in use (in front, with the keys), no
+    /// other small window is on screen to take the keys, and the browser
+    /// wasn't used meanwhile (`cameOver` is nil then). Nil leaves the
+    /// front to the Mac, which gives it to Search's next window.
+    nonisolated static func handBack(cameOver: pid_t?, own: pid_t, inUse: Bool, othersShown: Bool) -> pid_t? {
+        guard let cameOver, cameOver != own, inUse, !othersShown else { return nil }
+        return cameOver
+    }
+
+    /// The app handed the front on a test run, which activates nothing —
+    /// for the bench.
+    private(set) static var handedBack: pid_t?
+
+    /// Closed by its button, ⌘W, Escape or a swipe back (not Open in
+    /// Search): the app it came over goes back in front, before the Mac
+    /// can bring the browser's window over it.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        let others = LittleWindow.open.contains { $0 !== self && $0.window.isVisible && !$0.window.isMiniaturized }
+        let inUse = Store.testing || (NSApp.isActive && window.isKeyWindow)
+        guard let pid = LittleWindow.handBack(cameOver: cameOver, own: ProcessInfo.processInfo.processIdentifier,
+                                              inUse: inUse, othersShown: others)
+        else { return true }
+        cameOver = nil
+        guard !Store.testing else {
+            LittleWindow.handedBack = pid
+            return true
+        }
+        guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return true }
+        // Its own front window only, as it was: never all of its windows.
+        if #available(macOS 14, *) { NSApp.yieldActivation(to: app) }
+        app.activate(options: [])
+        return true
+    }
+
+    /// How it sits among the Mac's desktops (idea 1557): over whatever is
+    /// on screen, another app in full screen included, as the floating
+    /// video and the address field from any app do. A plain window could
+    /// only open on a desktop of its own: over an app in full screen, macOS
+    /// slid away to the desktop, and closed there, the app you were in
+    /// seemed gone until the Dock brought it back. Such a window can't go
+    /// full screen or into Split View itself, where it stopped answering;
+    /// the green button zooms it, and Open in Search (⌘O) is the way to a
+    /// whole window.
+    ///
+    /// It moves to the desktop you are on whenever it is made active, not
+    /// only for the moment it is ordered in (reported by email): Search is
+    /// made the app in front a moment after the window is ordered in, and
+    /// by then OneWindow.onActiveSpace had already taken the move back, so
+    /// over an app in full screen that activation slid you to another
+    /// desktop to show it. With the move kept, being made active never
+    /// switches desktops: the window comes to the one on screen.
+    nonisolated static let behavior: NSWindow.CollectionBehavior = [.fullScreenAuxiliary, .fullScreenDisallowsTiling, .moveToActiveSpace]
 
     /// The card the switcher is on, or the one clicked: a small window
     /// forward, or a tab in its browser window.
@@ -197,19 +319,30 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             // takes the click before any view does.
             guard let height = little.window.contentView?.bounds.height else { return event }
             let at = event.locationInWindow
-            return switcher.click(at: CGPoint(x: at.x, y: height - at.y)) { commit(picking: $0) } ? nil : event
+            return switcher.click(at: CGPoint(x: at.x, y: height - at.y), pick: { commit(picking: $0) }, close: { id in
+                if let card = holding(id) { card.act(.close, in: switcher) } else { planet?.act(.close, onCard: id, in: switcher) }
+            }) ? nil : event
         }) {
             watching.append(monitor)
         }
         watching.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { _ in MainActor.assumeIsolated { switcher.cancel() } })
+        watching.append(NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                if Browsers.isBrowserWindow(window) { browserWindowBecameKey() }
+            }
+        })
     }
 
-    private init(tab: Tab, browser: Browser, space: UUID?) {
+    private init(tab: Tab, browser: Browser, space: UUID?, loaded: UUID) {
         self.tab = tab
         self.browser = browser
         self.chosenSpace = space
+        self.loadedSpace = loaded
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -220,14 +353,20 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.minSize = Self.smallest
+        window.collectionBehavior = Self.behavior
         if let frame = Self.remembered {
             window.setFrame(frame, display: false)
+        } else if let screen = Self.screen {
+            window.setFrame(Self.aside(window.frame.size, in: screen.visibleFrame), display: false)
         } else {
             window.center()
         }
         window.delegate = self
         let id = tab.id
-        window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() })
+        window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() },
+                                                             keepIn: { [weak self] in self?.keep(in: $0) },
+                                                             spaces: spaces,
+                                                             home: { [weak self] in self?.home })
             .overlay {
                 TabSwitcherOverlay(
                     switcher: LittleWindow.switcher,
@@ -262,7 +401,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         guard let little = owning(event.window) else { return event }
         if little.pageFirst(event) { return event }
         if little.take(event) { return nil }
-        little.leaveCaretKey(event)
+        if little.leaveCaretKey(event) { return nil }
         return event
     }
 
@@ -290,13 +429,17 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     /// An arrow bound to a command, while the caret is in a field here, is
-    /// the field's. The menu would run the command on the window behind,
-    /// so its arrow items stand aside for this one press.
-    private func leaveCaretKey(_ event: NSEvent) {
+    /// the field's. Delivered directly so the menu bar never runs the command
+    /// on the window behind (#1734).
+    private func leaveCaretKey(_ event: NSEvent) -> Bool {
         guard let combo = KeyCombo(event: event), combo.movesCaret,
-              tab.typing || tab.built?.inputContext != nil else { return }
+              ShortcutStore.shared.customCommand(on: combo) != nil,
+              event.window?.firstResponder is NSTextView || tab.typing || tab.built?.inputContext != nil
+        else { return false }
+        if ContentView.deliverCaretKey(event) { return true }
         let stolen = ContentView.silenceCaretEquivalents()
         if !stolen.isEmpty { DispatchQueue.main.async { ContentView.restoreCaretEquivalents(stolen) } }
+        return false
     }
 
     /// Its keys, before the browser's: ⌃Tab goes to the other small
@@ -307,7 +450,15 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// menus, they acted on the browser's tab, in a window behind this one
     /// or none, and said so there if anywhere. Everything else is the page's.
     func take(_ event: NSEvent) -> Bool {
-        if let combo = KeyCombo(event: event) {
+        // Handle the toggle before spacesKey dismisses the menu on a modified key.
+        let combo = KeyCombo(event: event)
+        if combo == LittleSpaces.shortcut, LittleSpaces.shortcutAvailable,
+           !OpenInPill.choices(home: home).others.isEmpty {
+            if !event.isARepeat { spaces.toggle() }
+            return true
+        }
+        if spaces.open, spacesKey(event) { return true }
+        if let combo {
             let keys = ShortcutStore.shared
             if combo == keys.key(for: "tabs.copyAddress") { copy(markdown: false); return true }
             if combo == keys.key(for: "tabs.copyMarkdown") { copy(markdown: true); return true }
@@ -320,12 +471,28 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             if combo == keys.key(for: "view.actualSize") { tab.resetZoom(); return true }
             // An arrow the text system uses moves the caret in this page.
             if combo.movesCaret, tab.typing || tab.built?.inputContext != nil { return false }
+            if combo == keys.key(for: SiteDataReload.command) {
+                if !event.isARepeat { tab.clearSiteAndReload() }
+                return true
+            }
             if combo == keys.key(for: "tabs.back") { tab.back(); return true }
             if combo == keys.key(for: "tabs.forward") { tab.forward(); return true }
+            if combo == keys.key(for: "tabs.backHistory") {
+                if !event.isARepeat { Rewind.show(tab, back: true, in: window) }
+                return true
+            }
+            if combo == keys.key(for: "tabs.forwardHistory") {
+                if !event.isARepeat { Rewind.show(tab, back: false, in: window) }
+                return true
+            }
             // Previous and next tab walk the small windows, not the row
             // in the window behind this one.
             if combo == keys.key(for: "tabs.next") { step(1); return true }
             if combo == keys.key(for: "tabs.previous") { step(-1); return true }
+            if let id = Self.pageCommands.first(where: { combo == keys.key(for: $0) }) {
+                if !event.isARepeat { run(id) }
+                return true
+            }
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.shortcutCharacters
@@ -387,6 +554,99 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         return false
     }
 
+    /// The rest of the page's commands, which the menus ran on the browser
+    /// window's tab behind this one (#2548): ⇧⌘W closed that window with
+    /// all its tabs, ⌘P printed its page, ⇧⌘V loaded the clipboard there.
+    /// Here they are this page's, from their keys and from the menu bar
+    /// (Browser.littleInFront). Find, Duplicate and Float have nowhere to
+    /// go in a small window, and do nothing rather than act behind it.
+    static let pageCommands = [
+        "file.closeWindow", "file.print", "file.savePage", "file.exportPDF",
+        "edit.copyCleanLink", "tabs.pasteAndGo", "tabs.mute", "view.reader",
+        "view.dusk", "bookmarks.add", "edit.find", "tabs.duplicate", "view.float",
+    ]
+
+    /// One of them on this page.
+    func run(_ id: String) {
+        switch id {
+        case "file.closeWindow":
+            window.performClose(nil)
+        case "file.print":
+            guard tab.isWeb else { return NSSound.beep() }
+            // A test run has no one to cancel the sheet: which page, said.
+            guard !Store.testing else { return LittleWindow.printed = tab.id }
+            Browser.printing(tab.web).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        case "file.savePage":
+            browser?.savePage(tab)
+        case "file.exportPDF":
+            browser?.exportPDF(tab)
+        case "edit.copyCleanLink":
+            guard let url = tab.address else { return NSSound.beep() }
+            CleanLink.copy(url)
+            note.say("Clean link copied")
+        case "tabs.pasteAndGo":
+            pasteAndGo()
+        case "tabs.mute":
+            // An empty handler, not nil: see Tab.discard (#1031).
+            tab.web.pauseAllMediaPlayback {}
+            Store.interacted(with: tab.web)
+            note.say("Paused")
+        case "view.reader":
+            tab.toggleReader { [weak self] worked in
+                if !worked { self?.note.say("Nothing to read on this page") }
+            }
+        case "view.dusk":
+            guard let browser, browser.canDusk(tab) else { return NSSound.beep() }
+            browser.dusk(!tab.dusked, tab)
+        case "bookmarks.add":
+            // No card to edit it on here: said, as with the bookmarks door hidden.
+            guard let said = browser?.bookmarkWithoutCard(tab) else { return NSSound.beep() }
+            note.say(said)
+        default:
+            NSSound.beep()
+        }
+    }
+
+    /// ⇧⌘V as in the browser's window: while you type it pastes without
+    /// formatting, never loading the clipboard over what you're typing in;
+    /// otherwise the place, or a search, in this page.
+    private func pasteAndGo() {
+        if tab.typing || tab.built?.inputContext != nil || window.firstResponder is NSTextView {
+            _ = window.firstResponder?.tryToPerform(#selector(NSTextView.pasteAsPlainText(_:)), with: nil)
+            return
+        }
+        guard let text = NSPasteboard.general.string(forType: .string),
+              let url = browser?.destination(for: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        else { return NSSound.beep() }
+        tab.go(to: url)
+    }
+
+    /// While the list of other spaces is out: Escape puts it away, the
+    /// arrows walk it, Return opens the page in the one marked. Anything
+    /// else puts it away and goes on as it would.
+    private func spacesKey(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let ids = OpenInPill.choices(home: home).others.map(\.space)
+        guard flags.isEmpty, !ids.isEmpty else { spaces.close(); return false }
+        switch event.keyCode {
+        case 53:
+            spaces.close()
+        case 125, 126:
+            let step = event.keyCode == 125 ? 1 : -1
+            let here = spaces.marked.flatMap { ids.firstIndex(of: $0) }
+            let next = here.map { min(max($0 + step, 0), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)
+            spaces.marked = ids[next]
+        case 36, 76:
+            guard let marked = spaces.marked else { spaces.close(); return true }
+            spaces.close()
+            keep(in: marked)
+        default:
+            spaces.close()
+            return false
+        }
+        return true
+    }
+
     /// Previous and next tab, while this window has the keys: the other
     /// small windows. One window has nowhere to go, and the row behind
     /// stays where it is either way.
@@ -423,7 +683,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     private func copy(markdown: Bool) {
         guard let url = tab.address else { return }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(markdown ? Browser.markdownLink(tab.label, url) : url.absoluteString, forType: .string)
+        NSPasteboard.general.setString(markdown ? Browser.markdownLink(Browser.ownTitle(of: tab), url) : url.absoluteString, forType: .string)
         note.say(markdown ? "Link copied" : "Address copied")
     }
 
@@ -434,9 +694,43 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// With no window for that space, it isn't kept (see askAgain).
     func keep() {
         guard let browser = destination() else { return askAgain() }
+        keep(into: browser)
+    }
+
+    /// The space Open in names: the one chosen for it, or else the one
+    /// keep() puts it in, the space on screen in the window in front.
+    var home: UUID? { chosenSpace ?? Browsers.frontBrowser.spaceID }
+
+    /// Open in another space, from the menu beside Open in: into a window
+    /// showing that space, reopened there with its sign-ins when they
+    /// differ (see Browser.receive), as Move to Space does — asked first
+    /// when the page has form entries that would be lost.
+    func keep(in space: UUID) {
+        guard space != home else { return keep() }
+        guard Spaces.known[space] != nil else { return }
+        let go = { [weak self] in
+            guard let self, !self.kept, let browser = Browsers.window(showing: space) else { return }
+            self.keep(into: browser)
+        }
+        guard !tab.shy, tab.store !== Spaces.store(for: space) else { return go() }
+        let name = Spaces.known[space]?.name ?? "that Space"
+        tab.unsaved { unsaved in
+            guard unsaved else { return go() }
+            Ask.sure("Open in “\(name)”?",
+                     detail: "This page has unsaved form entries. It will reopen in “\(name)” with that Space’s sign-ins, so the entries may be lost.",
+                     confirm: "Open", then: go)
+        }
+    }
+
+    func keep(into browser: Browser) {
         kept = true
         // In the row, back from the first page goes nowhere, as any tab's.
         tab.leave = nil
+        // Its page out of this window first: closed, the window isn't let
+        // go of, and its page stage, still watching the tab, took the page
+        // back from the browser's window, which stayed black until another
+        // tab was picked (#2477, Open in another space with its own sign-ins).
+        window.contentView = nil
         // As a tab moved from another window is: this window's delegate,
         // and this window's space, with its sign-ins.
         browser.receive(tab)
@@ -467,6 +761,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// Stepping away puts the switcher away, and makes this the one ⌃Tab
     /// comes back to first.
     func windowDidResignKey(_ notification: Notification) {
+        spaces.close()
         let switcher = LittleWindow.switcher
         if switcher.home == tab.id { switcher.cancel() }
         guard !kept else { return }
@@ -485,6 +780,28 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             let seen = $0.visibleFrame.intersection(frame)
             return !seen.isNull && seen.width * seen.height > 0.6 * frame.width * frame.height
         } ? frame : nil
+    }
+
+    /// Where one goes with no place kept: toward the right of the screen,
+    /// beside what you were reading rather than over the middle of it, as
+    /// Little Arc's (idea 1446). Inside the visible frame, clear of the menu
+    /// bar and the Dock, a little in from the edge and a little above the
+    /// middle, as center() puts a window; smaller only when the screen is.
+    nonisolated static func aside(_ size: NSSize, in visible: NSRect) -> NSRect {
+        let inset: CGFloat = 24
+        let width = min(size.width, max(visible.width - inset * 2, 0))
+        let height = min(size.height, max(visible.height - inset * 2, 0))
+        let x = visible.maxX - inset - width
+        // A third of the room left over above it, two below, as center() does.
+        let y = visible.minY + ((visible.height - height) * 2 / 3).rounded(.down)
+        return NSRect(x: x.rounded(.down), y: max(y, visible.minY), width: width, height: height)
+    }
+
+    /// The screen a new one opens on: the one with the pointer, where you
+    /// are working, as the address field from any app opens on.
+    private static var screen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
     }
 
     /// Not in full screen: the screen's whole size, given back to a window
@@ -533,48 +850,84 @@ struct LittleView: View {
     /// Its window's line at the foot; an extension's popup has none.
     var note: LittleNote? = nil
     let keep: (() -> Void)?
+    /// Open in another space, from the menu beside Open in.
+    var keepIn: ((UUID) -> Void)? = nil
+    /// The list of other spaces under the chevron; none for a popup.
+    var spaces: LittleSpaces? = nil
+    /// The space Open in names (see LittleWindow.home).
+    var home: () -> UUID? = { nil }
     /// The browser whose window this is, for the accounts under a sign-in
     /// box and the code card, laid over the page (CardsOverPage); none for
     /// a window that has no such list.
     var cards: Browser? = nil
 
+    /// The line lies over the page, which runs up under it (LittleGlass),
+    /// rather than above it; an extension's popup window (no `keep`) is
+    /// the browser's and keeps the line on its ground, above the page.
+    private var underLine: Bool { keep != nil && LittleGlass.on }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                // Room for the window's own buttons, which sit on this line.
-                Spacer().frame(width: 64)
-                Spacer(minLength: 0)
-                Text(site)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
-                    // The end of a long name is the part that counts: the
-                    // registrable domain, which a cut tail would lose.
-                    .truncationMode(.head)
-                Spacer(minLength: 0)
-                if let keep {
-                    Pill("Open in Manifold", action: keep)
-                        .help("Open in Manifold   ⌘O")
-                } else {
-                    Spacer().frame(width: 64)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 34)
+        ZStack(alignment: .top) {
             ZStack {
-                WebStage(page: tab.built ?? tab.web)
+                // Out from under the line until the page is scrolled.
+                WebStage(page: tab.built ?? tab.web, top: underLine ? 34 : 0)
                 if let cards { CardsOverPage(browser: cards, tab: tab.id) }
                 // A page that never came says so, with Try again, as in a tab.
                 if let failure = tab.failure {
-                    Trouble(message: failure) { tab.reload() }
+                    Trouble(message: failure, address: tab.failedAt ?? tab.address,
+                            back: tab.canGoBack ? { tab.back() } : nil) { tab.reload() }
                         .transition(.opacity)
                 }
                 Swiping(pulling: tab.pulling)
             }
             .animation(Motion.quick, value: tab.failure)
+            // WebKit leaves the strip it holds the page out of clear, so the
+            // band would blur the window's ground there until the page is
+            // scrolled: the page's own colour instead, as Safari stretches
+            // a page's top up under its toolbar (underPageBackgroundColor
+            // paints only an overscroll, tried 11 Dec 2026).
+            .background(underLine ? tab.pageColor.map(Color.init(nsColor:)) ?? Palette.ground : Palette.ground)
+            .padding(.top, underLine ? 0 : 34)
+            HStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    // Room for the window's own buttons, which sit on this line.
+                    Spacer().frame(width: 64)
+                    Spacer(minLength: 0)
+                    Text(site)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        // The end of a long name is the part that counts: the
+                        // registrable domain, which a cut tail would lose.
+                        .truncationMode(.head)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .frame(maxHeight: .infinity)
+                // The line is the window's title bar: a press there moves
+                // the window and a double-click does what a title bar's does
+                // (fills the screen and back, as System Settings says). The
+                // page's view took the clicks a title bar would have had, and
+                // a double-click did nothing. Not under Open in, which is a
+                // real view's to press, as a strip lying over it would be.
+                .background(LittleTitleStrip(spaces: spaces))
+                Group {
+                    if let keep, let spaces, keepIn != nil {
+                        OpenInPill(keep: keep, home: home(), spaces: spaces)
+                    } else if let keep {
+                        Pill("Open in Manifold", glass: LittleGlass.on, action: keep)
+                            .help("Open in Manifold   ⌘O")
+                    } else {
+                        Spacer().frame(width: 64)
+                    }
+                }
+                .padding(.trailing, 10)
+            }
+            .frame(height: 34)
+            .modifier(LittleGlass.Band(on: underLine))
         }
-        .background(Palette.ground)
         .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .overlay { if let spaces, let keepIn { LittleSpacesMenu(spaces: spaces, home: home(), pick: keepIn) } }
         .ignoresSafeArea()
     }
 
@@ -601,6 +954,306 @@ struct LittleView: View {
     private var opened: URL? {
         guard let id = tab.opener else { return nil }
         return Browsers.all.lazy.flatMap { $0.tabs }.first { $0.id == id }?.committed
+    }
+}
+
+/// The small window's line as title bar (DragStrip), but not while the
+/// spaces menu is open: the strip is a real view, and would take the click
+/// on the line that closes the menu, as a click anywhere off it does.
+private struct LittleTitleStrip: View {
+    let spaces: LittleSpaces?
+
+    var body: some View {
+        if let spaces { Watching(spaces: spaces) } else { DragStrip() }
+    }
+
+    private struct Watching: View {
+        @ObservedObject var spaces: LittleSpaces
+
+        var body: some View {
+            if !spaces.open { DragStrip() }
+        }
+    }
+}
+
+/// The small window's line as Maps has its toolbar on macOS 26 and later:
+/// a blurred band across the top, the page running up under it, and
+/// the one control on it in a capsule of Liquid Glass. Before 26, the line and
+/// Open in keep the window's ground, as they were. Only with Settings ›
+/// Appearance › Window › Glass on: a see-through window's link windows see
+/// through too; off, they look as they always did.
+@MainActor
+enum LittleGlass {
+    static var on: Bool {
+        if #available(macOS 26, *) { return Shared.prefs.glass }
+        return false
+    }
+
+    /// The line's band, copied from Maps' toolbar on macOS 27: the page
+    /// under the line blurred and its colors lifted, cut off on a hard
+    /// edge with a light hairline. AppKit draws that edge only over an
+    /// NSScrollView, never a WKWebView (tried 11 Dec 2026), so the band is
+    /// Core Image filters on what lies behind it. Tuned against Maps on a
+    /// dark map: Maps' band 58.4 luminance, sd 6.5; this one 55.8, sd 9.
+    /// The ground itself when off.
+    struct Band: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            if on {
+                content
+                    .background(Blur())
+                    .overlay(alignment: .bottom) {
+                        Color.white.opacity(0.12).frame(height: 0.5).allowsHitTesting(false)
+                    }
+            } else {
+                content.background(Palette.ground)
+            }
+        }
+
+        private struct Blur: NSViewRepresentable {
+            func makeNSView(context: Context) -> Backdrop { Backdrop() }
+            func updateNSView(_ view: Backdrop, context: Context) {}
+        }
+
+        final class Backdrop: NSView {
+            init() {
+                super.init(frame: .zero)
+                wantsLayer = true
+                layerUsesCoreImageFilters = true
+                layer?.masksToBounds = true
+                // A layer with nothing in it gets no backdrop to filter.
+                layer?.backgroundColor = NSColor.white.withAlphaComponent(0.001).cgColor
+                let blur = CIFilter(name: "CIGaussianBlur")
+                blur?.setValue(28, forKey: kCIInputRadiusKey)
+                let color = CIFilter(name: "CIColorControls")
+                color?.setValue(2.0, forKey: kCIInputSaturationKey)
+                color?.setValue(0.002, forKey: kCIInputBrightnessKey)
+                backgroundFilters = [blur, color].compactMap { $0 }
+            }
+
+            required init?(coder: NSCoder) { nil }
+
+            // The line's strip under it takes the presses.
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+    }
+
+    /// The pill's capsule: Liquid Glass from 26, the ground and its hairline before.
+    struct Capsuled: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(macOS 26, *) {
+                content.clipShape(Capsule()).glassEffect(.regular, in: Capsule())
+            } else {
+                content
+                    .background(Palette.ground)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+            }
+        }
+    }
+}
+
+/// Open in Search, named for the space it opens in when there is more
+/// than one, with a chevron beside it for the others: a page from a link
+/// can go to another space than the one picked for it, without closing it
+/// and opening the link again. One space, or spaces off: Open in Search.
+struct OpenInPill: View {
+    let keep: () -> Void
+    let home: UUID?
+    @ObservedObject var spaces: LittleSpaces
+    @ObservedObject private var prefs = Shared.prefs
+    @State private var hovering: Part?
+
+    private enum Part { case open, more }
+
+    /// What the pill says, and the spaces its menu lists: every space but
+    /// the one it names, each profile's in the Spaces menu's order. No
+    /// menu with one space, or spaces off: Open in Search.
+    @MainActor static func choices(home: UUID?) -> (label: String, others: [LinkChooser.Row]) {
+        let all = Shared.prefs.usesSpaces ? LinkChooserPanel.allRows : []
+        guard all.count > 1 else { return ("Open in Manifold", []) }
+        let here = all.first { $0.space == home }
+        return ("Open in \(here?.name ?? "Manifold")", all.filter { $0.space != here?.space })
+    }
+
+    static let font = Font.system(size: 11.5)
+
+    var body: some View {
+        let _ = prefs.usesSpaces
+        let (label, others) = Self.choices(home: home)
+        if !others.isEmpty {
+            HStack(spacing: 0) {
+                Button {
+                    spaces.open = false
+                    keep()
+                } label: {
+                    // As wide as the name, up to a point: past it, the end goes.
+                    Text(label)
+                        .font(Self.font)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: min(LittleSpaces.width(of: label, size: 11.5), 180))
+                        .padding(.leading, 10)
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 5)
+                        .background(hovering == .open ? Palette.hover : .clear)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 ? .open : (hovering == .open ? nil : hovering) }
+                .help("\(label)   ⌘O")
+                Rectangle().fill(Palette.hairline).frame(width: 1)
+                Button {
+                    spaces.toggle()
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                        .rotationEffect(.degrees(spaces.open ? 180 : 0))
+                        .padding(.horizontal, 7)
+                        .frame(maxHeight: .infinity)
+                        .background(hovering == .more || spaces.open ? Palette.hover : .clear)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 ? .more : (hovering == .more ? nil : hovering) }
+                .help(LittleSpaces.shortcutAvailable
+                      ? "Open in Another Space   \(LittleSpaces.shortcut.display)" : "Open in Another Space")
+            }
+            .fixedSize()
+            .modifier(LittleGlass.Capsuled())
+            .animation(Motion.quick, value: hovering)
+            .animation(Motion.quick, value: spaces.open)
+        } else {
+            Pill("Open in Manifold", glass: LittleGlass.on, action: keep)
+                .help("Open in Manifold   ⌘O")
+        }
+    }
+}
+
+/// Whether the small window's list of other spaces is out, and the row the
+/// arrows have marked: kept by the window, whose keys move through it and
+/// whose Escape puts it away before it would close the window.
+@MainActor
+final class LittleSpaces: ObservableObject {
+    static let shortcut = KeyCombo("o", shift: true)
+    static var shortcutAvailable: Bool {
+        ShortcutStore.shared.customCommand(on: shortcut) == nil
+    }
+
+    @Published var open = false
+    @Published var marked: UUID?
+
+    func toggle() {
+        open.toggle()
+        marked = nil
+    }
+
+    func close() {
+        open = false
+        marked = nil
+    }
+
+    /// The width a line of the system font needs, for a list and a pill
+    /// only as wide as their longest name.
+    static func width(of text: String, size: CGFloat) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width) + 1
+    }
+
+    /// The longest a name in the list runs before its end goes.
+    static let longest: CGFloat = 200
+}
+
+/// The other spaces, in a list drawn in the small window under its chevron,
+/// as wide as the longest name (to 200 points, the rest cut), never past
+/// the window's foot. A click beside it puts it away.
+struct LittleSpacesMenu: View {
+    @ObservedObject var spaces: LittleSpaces
+    let home: UUID?
+    let pick: (UUID) -> Void
+    @State private var hovering: UUID?
+
+    private static let size: CGFloat = 13
+    private static let row: CGFloat = 26
+    private static let header: CGFloat = 22
+    private static let inset: CGFloat = 5
+
+    var body: some View {
+        let others = OpenInPill.choices(home: home).others
+        if spaces.open, !others.isEmpty {
+            let profiles = Set(others.map(\.profile)).count > 1
+            let text = min(others.map { LittleSpaces.width(of: $0.name, size: Self.size) }.max() ?? 0, LittleSpaces.longest)
+            // Icon, gap, name, and the row's own room either side.
+            let width = 16 + 8 + text + 10 * 2 + Self.inset * 2 + 2
+            let headers = profiles ? Set(others.map(\.profile)).count : 0
+            let tall = CGFloat(others.count) * Self.row + CGFloat(headers) * Self.header + Self.inset * 2
+            GeometryReader { room in
+                ZStack(alignment: .topTrailing) {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { spaces.close() }
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(others.enumerated()), id: \.element.space) { index, row in
+                                if profiles, index == 0 || others[index - 1].profile != row.profile {
+                                    Text(row.profile)
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(Palette.muted)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: Self.header, alignment: .bottomLeading)
+                                }
+                                line(row)
+                            }
+                        }
+                        .padding(Self.inset)
+                    }
+                    // No scroller's room taken from the names: it cut short ones.
+                    .scrollIndicators(.never)
+                    .scrollDisabled(tall <= room.size.height - 50)
+                    .frame(width: width, height: min(tall, max(room.size.height - 50, Self.row + Self.inset * 2)))
+                    .background(Palette.ground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
+                    // Just under the pill, its right edge on the chevron's.
+                    .padding(.top, 34 + 4)
+                    .padding(.trailing, 10)
+                    .transition(.opacity.combined(with: .offset(y: -4)))
+                }
+            }
+        }
+    }
+
+    private func line(_ row: LinkChooser.Row) -> some View {
+        let lit = hovering == row.space || spaces.marked == row.space
+        return Button {
+            spaces.close()
+            pick(row.space)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: row.symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(row.tint ?? Palette.muted)
+                    .frame(width: 16)
+                Text(row.name)
+                    .font(.system(size: Self.size))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: LittleSpaces.longest, alignment: .leading)
+            }
+            // Left-aligned by its frame, not a Spacer: the stack's spacing
+            // before one took 8 points from the name and cut short ones.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .frame(height: Self.row)
+            .background(lit ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 ? row.space : (hovering == row.space ? nil : hovering) }
+        .help(row.name)
     }
 }
 

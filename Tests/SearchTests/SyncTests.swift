@@ -445,8 +445,8 @@ final class SyncTests: XCTestCase {
         let s = UUID()
         let feed = URL(string: "https://blog.example/feed")!
         let work = PinFolder(id: UUID(), name: "Work")
-        let inner = PinFolder(id: UUID(), name: "Inner", parent: work.id)
-        let live = PinFolder(id: UUID(), name: "Blog", feed: feed)
+        let inner = PinFolder(id: UUID(), name: "Inner", parent: work.id, color: 2)
+        let live = PinFolder(id: UUID(), name: "Blog", feed: feed, color: 5)
         var mail = pin("M", "https://mail.example/", listed: true)
         mail.folder = inner.id
         var items = SyncItems.pins(bySpace: [s: [mail]], shared: [], base: [:])
@@ -462,6 +462,15 @@ final class SyncTests: XCTestCase {
         // Neither is in what goes.
         XCTAssertEqual(SyncItems.pinFolders([s: [folded, inner, fetched]]), SyncItems.pinFolders([s: [work, inner, live]]))
         // Every item is one this build reads, so can be deleted.
+        for (key, text) in items { XCTAssertTrue(SyncItems.understood(key, text), key) }
+    }
+
+    func testAFolderWhoseColorDoesntReadIsKeptAsNone() {
+        let s = UUID(), work = PinFolder(id: UUID(), name: "Work"), odd = PinFolder(id: UUID(), name: "Odd")
+        var items = SyncItems.pinFolders([s: [work, odd]])
+        items[SyncItems.pinFolderKey(s, work.id)] = #"{"name":"Work","color":"blue"}"#
+        items[SyncItems.pinFolderKey(s, odd.id)] = #"{"name":"Odd","color":1e40}"#
+        XCTAssertEqual(SyncItems.applyPinFolders(items, space: s, local: []), [work, odd])
         for (key, text) in items { XCTAssertTrue(SyncItems.understood(key, text), key) }
     }
 
@@ -642,5 +651,44 @@ final class SyncTests: XCTestCase {
         // A value this build doesn't know is passed over.
         SyncSettings.apply(["set:look": "\"sepia\""], to: prefs)
         XCTAssertEqual(prefs.look, .dark)
+    }
+
+    /// Tabs show site icons by default since letters were (Glyph.standard).
+    /// A Mac that never chose doesn't stamp its new default over a value the
+    /// Macs agreed — it may be another Mac's choice — and once chosen here,
+    /// its own value goes.
+    func testAChangedDefaultNeverOverwritesWhatWasAgreed() {
+        let store = Store.settings
+        let kept = store.object(forKey: "glyph")
+        defer { if let kept { store.set(kept, forKey: "glyph") } else { store.removeObject(forKey: "glyph") } }
+        store.removeObject(forKey: "glyph")
+        let prefs = Preferences()
+        XCTAssertEqual(prefs.glyph, .icons)
+        XCTAssertNil(store.object(forKey: "glyph"), "a default is never written")
+        XCTAssertEqual(SyncSettings.items(prefs)["set:glyph"], "\"icons\"", "nothing agreed: the default goes")
+        XCTAssertEqual(SyncSettings.items(prefs, agreed: ["set:glyph": "\"letters\""])["set:glyph"], "\"letters\"")
+        // The pass applies what was agreed: chosen elsewhere, it is taken here.
+        SyncSettings.apply(["set:glyph": "\"letters\""], to: prefs)
+        XCTAssertEqual(prefs.glyph, .letters)
+        prefs.glyph = .icons
+        XCTAssertEqual(SyncSettings.items(prefs, agreed: ["set:glyph": "\"letters\""])["set:glyph"], "\"icons\"",
+                       "chosen here, this Mac's own value goes")
+    }
+}
+
+/// #2126: the folder pass waits on the disk off the main thread; what it
+/// finds when it comes back decides whether it goes on.
+final class SyncPassCarriesOnTests: XCTestCase {
+    func testAPassStopsOnceSyncWasTurnedOffOnOrMoved() {
+        XCTAssertTrue(Sync.carriesOn(started: 3, now: 3, profile: nil, profiles: []))
+        XCTAssertFalse(Sync.carriesOn(started: 3, now: 4, profile: nil, profiles: []))
+        XCTAssertFalse(Sync.carriesOn(started: 3, now: nil, profile: nil, profiles: []))
+    }
+
+    func testAProfileDeletedWhileThePassWaitedIsLeftAlone() {
+        let kept = UUID(), gone = UUID()
+        XCTAssertTrue(Sync.carriesOn(started: 0, now: 0, profile: kept, profiles: [kept]))
+        XCTAssertFalse(Sync.carriesOn(started: 0, now: 0, profile: gone, profiles: [kept]))
+        XCTAssertFalse(Sync.carriesOn(started: 0, now: 1, profile: kept, profiles: [kept]))
     }
 }

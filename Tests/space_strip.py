@@ -72,7 +72,7 @@ def main():
         t.ok("every profile's spaces are listed", out.get("every") == ["Personal", "Work", "Play", "Hug"], out.get("every"))
         strip = space("strip")
         t.ok("each has a button", strip.get("buttons") == ["Personal", "Work", "Play", "Hug"], strip)
-        t.ok("and the foot keeps room for all four", strip.get("count") == 4, strip)
+        t.ok("and the foot keeps room for all four, and upstream's + for a new space", strip.get("count") == 5, strip)
         picture("row-on", folder)
 
         hug = next(p["id"] for p in profiles_file() if p["name"] == "Hug")

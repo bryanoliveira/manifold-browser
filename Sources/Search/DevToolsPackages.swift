@@ -103,6 +103,7 @@ struct DevToolsOffer: Equatable, Identifiable {
 final class DevToolsPackages: ObservableObject {
     static let shared = DevToolsPackages()
     nonisolated static let identifierPrefix = "io.szero.manifold.devtools."
+    nonisolated static let webInspectorKey = "devtools.webInspector"
 
     enum State: Equatable {
         case idle
@@ -130,7 +131,31 @@ final class DevToolsPackages: ObservableObject {
             // page and on the keys at a time.
             let views = tabs.values.compactMap { $0.tab?.built }
             for (id, plugin) in loaded where id != primary?.offer.id {
-                for web in views where plugin.isOpen(webView: web) { plugin.close(webView: web) }
+                for web in views where plugin.isOpen(webView: web) { close(plugin, on: web) }
+            }
+            for browser in Browsers.all { browser.objectWillChange.send() }
+        }
+    }
+
+    /// Whether Web Inspector, not the installed package, answers ⌥⌘I,
+    /// ⌥⌘J, ⌥⌘C and Inspect Element. Off unless chosen: a package that
+    /// inspects takes them. Changing it puts the other inspector away at
+    /// once, with no restart.
+    var prefersWebInspector: Bool {
+        get { Store.settings.bool(forKey: Self.webInspectorKey) }
+        set {
+            guard newValue != prefersWebInspector else { return }
+            objectWillChange.send()
+            Store.settings.set(newValue, forKey: Self.webInspectorKey)
+            if newValue {
+                // Web Inspector takes the page: the package's tools go.
+                let views = tabs.values.compactMap { $0.tab?.built }
+                for plugin in loaded.values {
+                    for web in views where plugin.isOpen(webView: web) { close(plugin, on: web) }
+                }
+            } else {
+                // The package takes the page: Web Inspector's windows go.
+                Browser.closeWebInspectors()
             }
             for browser in Browsers.all { browser.objectWillChange.send() }
         }
@@ -219,6 +244,14 @@ final class DevToolsPackages: ObservableObject {
             (try? kept.folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
         }
         return all.values.max { (installedAt($0), $1.offer.id) < (installedAt($1), $0.offer.id) }
+    }
+
+    /// The primary package when it inspects pages (its menu has "devtools"):
+    /// the one Web Inspector's keys can hand over to.
+    var inspectingPrimary: Installed? {
+        guard let package = primary, usable(package.offer.id),
+              package.offer.menu.contains(where: { $0.id == "devtools" }) else { return nil }
+        return package
     }
 
     // MARK: - loaded
@@ -337,7 +370,11 @@ final class DevToolsPackages: ObservableObject {
         return Browsers.all.lazy.compactMap { $0.anyTab(for: web) }.first
     }
 
+    /// Tests only: a package taken as loaded and primary, without one
+    /// installed (DevToolsStageFocusTests).
+    var standIn: SearchDevToolsPlugin?
     var loadedPrimary: SearchDevToolsPlugin? {
+        if let standIn { return standIn }
         guard !loaded.isEmpty, let id = primary?.offer.id else { return nil }
         return loaded[id]
     }
@@ -359,9 +396,17 @@ final class DevToolsPackages: ObservableObject {
 
     static func unload(_ web: WKWebView) {
         guard !idle else { return }
-        shared.bridges.values.forEach { $0.awake.remove(ObjectIdentifier(web)) }
+        for bridge in shared.bridges.values {
+            bridge.stopExtensionPanels(in: web)
+            bridge.awake.remove(ObjectIdentifier(web))
+        }
         shared.tabs[ObjectIdentifier(web)] = nil
         shared.loaded.values.forEach { $0.tabWillUnload(webView: web) }
+    }
+
+    static func documentChanged(_ web: WKWebView) {
+        guard !idle else { return }
+        for bridge in shared.bridges.values { bridge.extensionDocumentChanged(in: web) }
     }
 
     static func busy(_ tab: Tab) -> Bool {
@@ -376,7 +421,7 @@ final class DevToolsPackages: ObservableObject {
     static let inspectorKeys = ["devtools": "view.inspector", "console": "view.console", "pick": "view.inspect"]
 
     var takenKeys: [String: String] {
-        guard let package = primary, usable(package.offer.id) else { return [:] }
+        guard let package = inspectingPrimary, !prefersWebInspector else { return [:] }
         return Self.inspectorKeys.filter { id, _ in package.offer.menu.contains { $0.id == id } }
     }
 
@@ -398,13 +443,36 @@ final class DevToolsPackages: ObservableObject {
     }
 
     /// Web Inspector is about to open on this page: a package inspecting it
-    /// lets go first, since a page has one inspector.
-    static func yieldInspector(_ web: WKWebView) {
-        guard !idle else { return }
-        for (id, plugin) in shared.loaded where shared.installed[id]?.offer.menu.contains(where: { $0.id == "devtools" }) == true
-            || shared.removed[id]?.menu.contains(where: { $0.id == "devtools" }) == true {
-            if plugin.isOpen(webView: web) { plugin.close(webView: web) }
+    /// lets go first, since a page has one inspector. WebKit lets the
+    /// package's hidden inspector go in the half second after its dock
+    /// closes, so Web Inspector waits that out rather than racing it.
+    static func yieldInspector(_ web: WKWebView, then: @escaping @MainActor () -> Void) {
+        let packages = shared
+        for (id, plugin) in packages.loaded {
+            let menu = packages.installed[id]?.offer.menu ?? packages.removed[id]?.menu ?? []
+            if menu.contains(where: { $0.id == "devtools" }), plugin.isOpen(webView: web) {
+                packages.close(plugin, on: web)
+            }
         }
+        let wait = packages.releasedUntil[ObjectIdentifier(web)]?.timeIntervalSinceNow ?? 0
+        guard wait > 0 else { return then() }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(Int(wait * 1000)))
+            then()
+        }
+    }
+
+    /// Whether a loaded package's tools are open on this page.
+    func packageOpen(on web: WKWebView) -> Bool {
+        loaded.values.contains { $0.isOpen(webView: web) }
+    }
+
+    /// When each page's closed package lets WebKit's hidden inspector go.
+    private var releasedUntil: [ObjectIdentifier: Date] = [:]
+
+    private func close(_ plugin: SearchDevToolsPlugin, on web: WKWebView) {
+        plugin.close(webView: web)
+        releasedUntil[ObjectIdentifier(web)] = Date().addingTimeInterval(0.6)
     }
 
     static func keyDown(_ event: NSEvent, in browser: Browser) -> Bool {
@@ -582,6 +650,8 @@ final class DevToolsPackages: ObservableObject {
     func remove(_ id: String) {
         installing[id]?.cancel()
         if let plugin = loaded[id] {
+            let views = tabs.values.compactMap { $0.tab?.built }
+            for web in views where plugin.isOpen(webView: web) { close(plugin, on: web) }
             plugin.shutdown()
             states[id] = .removedLoaded
             removed[id] = installed[id]?.offer
@@ -622,10 +692,12 @@ final class DevToolsPackages: ObservableObject {
 
 /// Search, as one package sees it.
 @MainActor
-final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
+final class DevToolsHostBridge: NSObject, SearchDevToolsExtensionHost {
     let id: String
     let isolatedWorld: WKContentWorld
     var awake = Set<ObjectIdentifier>()
+    private weak var extensionWeb: WKWebView?
+    private var extensionSession: DeveloperExtensionPanels?
 
     init(id: String) {
         self.id = id
@@ -685,6 +757,50 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
 
     func invalidate() { DevToolsPackages.shared.invalidate() }
 
+    func startExtensionPanels(in webView: WKWebView, changed: @escaping () -> Void) {
+        guard id == "full", !isPrivate(webView),
+              let tab = tab(webView), tab.built === webView, tab.isWeb,
+              let browser = tab.delegate as? Browser else { return }
+        if let extensionWeb { stopExtensionPanels(in: extensionWeb) }
+        let session = DeveloperExtensionPanels()
+        session.changed = changed
+        extensionWeb = webView
+        extensionSession = session
+        let appearance = webView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        session.start(inspecting: tab, browser: browser, theme: appearance == .darkAqua ? "dark" : "default")
+    }
+
+    func stopExtensionPanels(in webView: WKWebView) {
+        guard extensionWeb === webView, let session = extensionSession else { return }
+        extensionWeb = nil
+        extensionSession = nil
+        session.stop()
+    }
+
+    func extensionDocumentChanged(in webView: WKWebView) {
+        if extensionWeb === webView { extensionSession?.documentChanged() }
+    }
+
+    func extensionPanels(in webView: WKWebView) -> [[String: String]] {
+        guard extensionWeb === webView, let session = extensionSession else { return [] }
+        return session.items.map { ["id": $0.id, "title": $0.title] }
+    }
+
+    func extensionPanelIcon(_ id: String, in webView: WKWebView) -> NSImage? {
+        extensionWeb === webView ? extensionSession?.icons[id] : nil
+    }
+
+    func selectedExtensionPanel(in webView: WKWebView) -> String? {
+        extensionWeb === webView ? extensionSession?.selectedItem?.id : nil
+    }
+
+    func showExtensionPanel(_ id: String?, in webView: WKWebView) -> NSView? {
+        guard extensionWeb === webView, let session = extensionSession else { return nil }
+        session.select(id)
+        guard let item = session.selectedItem else { return nil }
+        return session.web(for: item)
+    }
+
     private func tab(_ web: WKWebView) -> Tab? { DevToolsPackages.shared.tab(for: web) }
 }
 
@@ -717,45 +833,61 @@ struct DevToolsStage: ViewModifier {
     @ObservedObject var packages = DevToolsPackages.shared
 
     func body(content: Content) -> some View {
-        if let plugin = packages.loadedPrimary, let web = browser.active?.built {
+        // The page (the whole stage, with a new tab's field on it) keeps one
+        // place in the view tree whatever is around it. It was in one branch
+        // for a tab with a page and another for an empty tab, and one more
+        // with the panel docked: every ⌘T from a page then made the stage
+        // again, its field twice, and the one left standing was not the one
+        // asked for the keys (AddressField.shown), so neither ⌘T nor ⌘L gave
+        // them to it again until Search quit, in every window, from the first
+        // time the tools were opened (#1962). Only the package's loading
+        // changes the tree, once.
+        if let plugin = packages.loadedPrimary {
             let _ = packages.revision
-            let size = plugin.viewportSize(webView: web)?.sizeValue
-            let dock = plugin.dockView(webView: web)
-            let placement = dock == nil ? nil : plugin.dockPlacement(webView: web)
+            let web = browser.active?.built
+            let size = web.flatMap { plugin.viewportSize(webView: $0)?.sizeValue }
+            let dock = web.flatMap { plugin.dockView(webView: $0) }
+            let bar = web.flatMap { plugin.barView(webView: $0) }
+            let placement = dock == nil ? nil : web.flatMap { plugin.dockPlacement(webView: $0) }
             let edge = placement?["edge"] as? String ?? "right"
             let length = CGFloat((placement?["size"] as? NSNumber)?.doubleValue ?? 360)
             GeometryReader { room in
                 let across = edge == "bottom" ? room.size.height : room.size.width
                 // The page keeps a strip it can be dragged back from.
                 let docked = dock == nil ? 0 : min(max(length, 120), max(0, across - 80))
-                let page = VStack(spacing: 0) {
-                    if let bar = plugin.barView(webView: web) {
-                        Hosted(view: bar).frame(height: 32)
-                        Rectangle().fill(Palette.hairline).frame(height: 1)
+                let seam = DockSeam(vertical: edge == "bottom", sign: edge == "right" || edge == "bottom" ? -1 : 1,
+                                    length: docked, resizable: placement != nil) { value in
+                    if let web { plugin.setDockSize(value, webView: web) }
+                }
+                // One layout whichever edge: AnyLayout keeps its children,
+                // the page among them, when it changes.
+                let stack = edge == "bottom" ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                stack {
+                    if let dock, edge == "left" {
+                        Hosted(view: dock).frame(width: docked)
+                        seam
                     }
-                    GeometryReader { inner in
-                        let zoom = web.pageZoom
-                        let wanted = size.map { CGSize(width: min($0.width * zoom, inner.size.width), height: min($0.height * zoom, inner.size.height)) }
-                        content
-                            .frame(width: wanted?.width, height: wanted?.height)
-                            .frame(width: inner.size.width, height: inner.size.height)
+                    VStack(spacing: 0) {
+                        if let bar {
+                            Hosted(view: bar).frame(height: 32)
+                            Rectangle().fill(Palette.hairline).frame(height: 1)
+                        }
+                        GeometryReader { inner in
+                            let zoom = web?.pageZoom ?? 1
+                            let wanted = size.map { CGSize(width: min($0.width * zoom, inner.size.width), height: min($0.height * zoom, inner.size.height)) }
+                            content
+                                .frame(width: wanted?.width, height: wanted?.height)
+                                .frame(width: inner.size.width, height: inner.size.height)
+                        }
                     }
                     .background(size == nil ? .clear : Palette.frame)
-                }
-                Group {
-                    if let dock {
-                        let seam = DockSeam(vertical: edge == "bottom", sign: edge == "right" || edge == "bottom" ? -1 : 1,
-                                            length: docked, resizable: placement != nil) { plugin.setDockSize($0, webView: web) }
-                        switch edge {
-                        case "bottom":
-                            VStack(spacing: 0) { page; seam; Hosted(view: dock).frame(height: docked) }
-                        case "left":
-                            HStack(spacing: 0) { Hosted(view: dock).frame(width: docked); seam; page }
-                        default:
-                            HStack(spacing: 0) { page; seam; Hosted(view: dock).frame(width: docked) }
+                    if let dock, edge != "left" {
+                        seam
+                        if edge == "bottom" {
+                            Hosted(view: dock).frame(height: docked)
+                        } else {
+                            Hosted(view: dock).frame(width: docked)
                         }
-                    } else {
-                        page
                     }
                 }
                 .frame(width: room.size.width, height: room.size.height)
@@ -831,9 +963,24 @@ struct DevToolsPackageList: View {
         }
         if installed.count > 1 {
             Rule()
-            Line("View › Developer uses", "Its menu and keys") {
+            Line("View › Developer uses", "Its menu") {
                 Picker("", selection: Binding(get: { packages.primary?.offer.id ?? "" }, set: { packages.primaryID = $0 })) {
                     ForEach(installed.values.map(\.offer).sorted { $0.id < $1.id }) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+            }
+        }
+        if let package = packages.inspectingPrimary {
+            Rule()
+            Line("Inspect with", "⌥⌘I, ⌥⌘J, ⌥⌘C and Inspect Element") {
+                Picker("", selection: Binding(
+                    get: { packages.prefersWebInspector ? "web" : package.offer.id },
+                    set: { packages.prefersWebInspector = ($0 == "web") }
+                )) {
+                    Text("Web Inspector").tag("web")
+                    Text(package.offer.name).tag(package.offer.id)
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)

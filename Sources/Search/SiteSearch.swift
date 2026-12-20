@@ -140,6 +140,7 @@ enum SiteSearch {
         guard found.count > 1 else { return found.first?.site }
         let whole = found.filter(\.whole)
         let pool = whole.isEmpty ? found : whole
+        guard pool.count > 1 else { return pool.first?.site }
         // History is read only when it has something to decide.
         let seen = visits(pool.map(\.site))
         func count(_ one: Found) -> Int { seen[one.site.host] ?? 0 }
@@ -192,6 +193,7 @@ enum SiteSearch {
     /// Where a template puts the words, to find them again in an address.
     private struct Shape {
         let host: String
+        let port: Int?
         let path: String
         /// The query item that holds them, or nil when the path ends with them.
         let item: String?
@@ -200,11 +202,12 @@ enum SiteSearch {
             guard let parts = URLComponents(string: template.replacingOccurrences(of: "%s", with: "SEARCHWORDS")),
                   let host = parts.host?.lowercased() else { return nil }
             self.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            self.port = Self.nonstandardPort(in: parts)
             if let item = parts.queryItems?.first(where: { $0.value == "SEARCHWORDS" }) {
                 path = parts.path
                 self.item = item.name
-            } else if parts.path.hasSuffix("SEARCHWORDS") {
-                path = String(parts.path.dropLast("SEARCHWORDS".count))
+            } else if parts.percentEncodedPath.hasSuffix("SEARCHWORDS") {
+                path = String(parts.percentEncodedPath.dropLast("SEARCHWORDS".count))
                 item = nil
             } else {
                 return nil
@@ -215,17 +218,24 @@ enum SiteSearch {
             guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   var host = parts.host?.lowercased() else { return nil }
             if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
-            guard host == self.host else { return nil }
+            guard host == self.host, Self.nonstandardPort(in: parts) == port else { return nil }
             if let item {
                 guard parts.path == path || parts.path == path + "/" || path == parts.path + "/" else { return nil }
                 // A form's own submit writes spaces as +.
                 return parts.percentEncodedQueryItems?.first(where: { $0.name == item })?.value?
                     .replacingOccurrences(of: "+", with: " ").removingPercentEncoding
             }
-            guard parts.path.hasPrefix(path) else { return nil }
-            let rest = String(parts.path.dropFirst(path.count))
+            guard parts.percentEncodedPath.hasPrefix(path) else { return nil }
+            let rest = String(parts.percentEncodedPath.dropFirst(path.count))
             guard !rest.isEmpty, !rest.contains("/") else { return nil }
-            return rest
+            return rest.removingPercentEncoding
+        }
+
+        /// An explicit default port is the same as leaving it off.
+        private static func nonstandardPort(in parts: URLComponents) -> Int? {
+            let scheme = parts.scheme?.lowercased()
+            guard let port = parts.port, !(scheme == "http" && port == 80), !(scheme == "https" && port == 443) else { return nil }
+            return port
         }
     }
 
@@ -269,7 +279,8 @@ enum SiteSearch {
         request.httpShouldHandleCookies = false
         // Redirected only within the site: nothing is read from one not visited.
         let configuration = URLSessionConfiguration.ephemeral
-        ProxyNetwork.stamp(configuration)
+        // Read for a page of Personal's: it goes the way that page did.
+        ProxyNetwork.stamp(configuration, for: Profile.personalID)
         let session = URLSession(configuration: configuration, delegate: SameSiteRedirects(host: host), delegateQueue: .main)
         session.dataTask(with: request) { data, response, _ in
             defer { session.finishTasksAndInvalidate() }

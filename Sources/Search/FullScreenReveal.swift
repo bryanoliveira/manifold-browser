@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// In full screen, moving the pointer to the top of the screen brings macOS's
 /// menu bar and the bar with the window's buttons down over the window. With
@@ -18,20 +19,59 @@ import AppKit
 /// how far it is out (its revealAmount, which Chrome follows the same way),
 /// and sits beside the window's buttons, where it adds no height to what
 /// comes down (idea 934, see makeAccessory).
+/// With the buttons beside the tabs, only the menu bar comes down. The
+/// native title bar stays hidden and the browser stays in place (#2135).
 @MainActor
 final class FullScreenReveal: NSObject {
     private weak var window: NSWindow?
     private weak var browser: Browser?
     private var watch: NSKeyValueObservation?
+    private var watchLights: AnyCancellable?
     private var accessory: NSTitlebarAccessoryViewController?
     private var sliding = false
     private var moves: [NSObjectProtocol] = []
     private weak var watched: NSWindow?
+    private weak var hiddenTitleBar: NSView?
+    private weak var clickThroughWindow: NSWindow?
 
     /// The accessory's own word for how far the title bar is out in full
     /// screen, 0 to 1, changed at every step of the slide. Not in AppKit's
     /// headers; read only where it answers.
     private static let revealKey = "revealAmount"
+
+    /// One reveal to a window, not to a view: a window in full screen handed
+    /// to another browser (the profiles trading windows) takes that one's
+    /// view, and a second reveal would put a second accessory in the title
+    /// bar. The entry holds the reveal and not the window.
+    private struct Entry { weak var window: NSWindow?; let reveal: FullScreenReveal }
+    private static var kept: [ObjectIdentifier: Entry] = [:]
+
+    /// The reveal for `window`, made on first ask. Asked again for another
+    /// browser it lets the one that was in the window go with no inset, since
+    /// nothing of it is left to be pushed down, and follows the new one.
+    static func of(_ window: NSWindow, browser: Browser) -> FullScreenReveal {
+        // A freed window's reveal still observes its accessory: let that go
+        // with it, and with it the entry a new window at the same address
+        // would otherwise be taken for.
+        for (key, entry) in kept where entry.window == nil {
+            entry.reveal.leaving()
+            kept[key] = nil
+        }
+        if let reveal = kept[ObjectIdentifier(window)]?.reveal {
+            // Unless another window's reveal follows it now: after a trade
+            // the browser that left this window is in the other one.
+            if let old = reveal.browser, old !== browser,
+               !kept.values.contains(where: { $0.reveal !== reveal && $0.reveal.browser === old }) {
+                old.revealInset = 0
+            }
+            reveal.browser = browser
+            reveal.measure()
+            return reveal
+        }
+        let reveal = FullScreenReveal(window: window, browser: browser)
+        kept[ObjectIdentifier(window)] = Entry(window: window, reveal: reveal)
+        return reveal
+    }
 
     init(window: NSWindow, browser: Browser) {
         self.window = window
@@ -39,6 +79,10 @@ final class FullScreenReveal: NSObject {
         super.init()
         watch = window.observe(\.contentLayoutRect, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.measure() }
+        }
+        watchLights = browser.prefs.$lightsInFullScreen.dropFirst().sink { [weak self] _ in
+            // Published sends before storing the new preference.
+            DispatchQueue.main.async { self?.measure() }
         }
     }
 
@@ -78,10 +122,12 @@ final class FullScreenReveal: NSObject {
     func leaving() {
         if let accessory, sliding { accessory.removeObserver(self, forKeyPath: Self.revealKey) }
         sliding = false
+        let accessory = self.accessory
+        self.accessory = nil
+        setSuppressedTitleBar(nil)
         if let accessory, let window, let at = window.titlebarAccessoryViewControllers.firstIndex(of: accessory) {
             window.removeTitlebarAccessoryViewController(at: at)
         }
-        accessory = nil
         follow(nil)
         browser?.revealInset = 0
     }
@@ -94,8 +140,23 @@ final class FullScreenReveal: NSObject {
 
     /// The title bar's container: the buttons' bar's parent, which holds the
     /// accessories too. In full screen it lives in a window of its own.
-    private var container: NSView? {
-        window?.standardWindowButton(.closeButton)?.superview?.superview
+    /// Ask the window first: its close button's grandparent, as before. In
+    /// full screen, with our own buttons on, the window answers with ours
+    /// (FullScreenLights). They sit in the content the push moves, so each
+    /// pass added their slot again: 208 points after four (#2135). An answer
+    /// in the content is no good. Then walk up from our accessory, to the
+    /// outermost title bar view short of a window's root or content.
+    var container: NSView? {
+        if let window, let content = window.contentView,
+           let asked = window.standardWindowButton(.closeButton)?.superview?.superview,
+           !asked.isDescendant(of: content) { return asked }
+        guard var view = accessory?.view else { return nil }
+        while let parent = view.superview {
+            // Stop below a window's root or its content: the container sits in one.
+            if parent.superview == nil || parent === parent.window?.contentView { return view }
+            view = parent
+        }
+        return nil
     }
 
     /// The window the title bar slides in, followed as it moves.
@@ -112,11 +173,43 @@ final class FullScreenReveal: NSObject {
         }
     }
 
+    /// AppKit can move or replace the title bar during a transition. Restore
+    /// the exact view we hid when it changes, the setting is off, or we exit.
+    private func setSuppressedTitleBar(_ bar: NSView?) {
+        if let previous = hiddenTitleBar, previous !== bar {
+            hiddenTitleBar = nil
+            previous.isHidden = false
+        }
+        if let bar, !bar.isHidden {
+            hiddenTitleBar = bar
+            bar.isHidden = true
+        }
+
+        // The detached title bar's window can still receive clicks even
+        // with its view hidden. Let them reach the browser underneath.
+        let overlay = bar?.window === window ? nil : bar?.window
+        if let previous = clickThroughWindow, previous !== overlay {
+            clickThroughWindow = nil
+            previous.ignoresMouseEvents = false
+        }
+        if let overlay, !overlay.ignoresMouseEvents {
+            clickThroughWindow = overlay
+            overlay.ignoresMouseEvents = true
+        }
+    }
+
     func measure() {
         guard let window, let browser else { return }
-        let full = window.styleMask.contains(.fullScreen)
+        let full = accessory != nil && window.styleMask.contains(.fullScreen)
+        let content = window.contentView
+        let bar = full ? container : nil
+        if let content, let bar, browser.ownLights, !bar.isDescendant(of: content) {
+            setSuppressedTitleBar(bar)
+        } else {
+            setSuppressedTitleBar(nil)
+        }
         var inset: CGFloat = 0
-        if full, let content = window.contentView, let bar = container, let barWindow = bar.window {
+        if let content, let bar, let barWindow = bar.window {
             if barWindow !== window { follow(barWindow) }
             let contentTop = window.convertToScreen(content.convert(content.bounds, to: nil)).maxY
             let barBottom = barWindow.convertToScreen(bar.convert(bar.bounds, to: nil)).minY
@@ -124,6 +217,7 @@ final class FullScreenReveal: NSObject {
             inset = FullScreenReveal.inset(
                 fullScreen: true,
                 shown: barWindow.isVisible && barWindow.alphaValue > 0.01 && !bar.isHiddenOrHasHiddenAncestor,
+                inContent: bar.isDescendant(of: content),
                 revealAmount: amount,
                 contentTop: contentTop,
                 barBottom: barBottom)
@@ -139,9 +233,11 @@ final class FullScreenReveal: NSObject {
     /// once, whatever room the window already left for it, and nothing
     /// outside full screen (where the buttons' own room is kept by the bars
     /// themselves), with the title bar away, or before it has begun to slide.
-    nonisolated static func inset(fullScreen: Bool, shown: Bool, revealAmount: CGFloat?,
+    /// Nothing from a bar in the content either (`inContent`). The push moves
+    /// that bar, so each measure would add to the last (#2135).
+    nonisolated static func inset(fullScreen: Bool, shown: Bool, inContent: Bool, revealAmount: CGFloat?,
                                   contentTop: CGFloat, barBottom: CGFloat) -> CGFloat {
-        guard fullScreen, shown else { return 0 }
+        guard fullScreen, shown, !inContent else { return 0 }
         if let revealAmount, revealAmount <= 0 { return 0 }
         return max(0, (contentTop - barBottom).rounded())
     }

@@ -107,7 +107,7 @@ enum ClickIDs {
     }
 }
 
-/// Settings › Privacy › Try HTTPS first, off unless turned on.
+/// Settings › Privacy › Try HTTPS first, on unless turned off (25 Nov 2026).
 ///
 /// HTTPS first: a top-level http:// load is tried over
 /// https:// first, and over http:// again only where that fails, so a site
@@ -118,7 +118,7 @@ enum ClickIDs {
 /// the clear. WebKit's own policy, from macOS 15.2; before that, as it was.
 /// Subframes are WebKit's to decide.
 ///
-/// Local addresses (localhost, .localhost, .test, .local, IP addresses, a
+/// Local addresses (localhost, .localhost, .test, .local, .lan, .home, IP addresses, a
 /// one-word host) are left as asked: a dev server rarely has HTTPS, and
 /// shouldn't wait on a failed attempt first.
 enum HTTPSFirst {
@@ -147,11 +147,31 @@ enum HTTPSFirst {
 
     static func local(_ url: URL) -> Bool {
         guard let host = url.host()?.lowercased() else { return true }
-        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".test") || host.hasSuffix(".local") {
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".test") || Address.lanName(host) {
             return true
         }
         // An IP address, v4 or v6: no certificate would name it.
         if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return true }
         return !host.contains(".")
+    }
+}
+
+/// An address typed as a bare name goes to https:// (Address.url). Where the
+/// site has nothing working there, a TLS handshake that fails outright or a
+/// refused connection, it is tried once over http://, as Chrome does for a
+/// typed address and as WebKit's own fallback does for a link with Try
+/// HTTPS first (#2618). Only the very address the field guessed, on the load
+/// it started: a certificate that can't be trusted keeps its own warning
+/// with Continue Anyway, and a link or bookmark to https:// never falls back.
+enum HTTPSGuess {
+    static func fallback(failing: URL?, guess: URL, domain: String, code: Int) -> URL? {
+        guard domain == NSURLErrorDomain,
+              [NSURLErrorSecureConnectionFailed, NSURLErrorCannotConnectToHost].contains(code),
+              let failing, failing.scheme?.lowercased() == "https", guess.scheme?.lowercased() == "https",
+              failing.host()?.lowercased() == guess.host()?.lowercased(),
+              failing.port == guess.port,
+              var parts = URLComponents(url: failing, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "http"
+        return parts.url
     }
 }

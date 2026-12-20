@@ -1,4 +1,5 @@
 import CryptoKit
+import CoreFoundation
 import Foundation
 import Security
 
@@ -262,13 +263,14 @@ enum ApplePasswordsError: Error, Equatable {
     /// The helper's proof didn't match ours: not the helper we paired with.
     case notTheHelper
     case malformed(String)
+    case neverSave
     case status(Int)
     case timedOut
     case gone
 }
 
-/// One pairing's secrets, held in memory only. A new one per handshake;
-/// dropped with the connection.
+/// One pairing's secrets. A new one per handshake; dropped with the
+/// connection, or kept for the next Search while the keeper holds its helper.
 struct SRPClient {
     static let group = SRPNumber(hex: """
         FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B\
@@ -289,6 +291,16 @@ struct SRPClient {
     let tid: String
     private let a: SRPNumber
     let publicKey: SRPNumber
+
+    /// A pairing picked up again (AppleKeeper.swift): from here on only its
+    /// name goes on the wire, beside the secret kept with it; the numbers
+    /// that made it are gone and never needed again.
+    init(resuming tid: String, base64: Bool) {
+        self.base64 = base64
+        self.tid = tid
+        a = SRPNumber(0)
+        publicKey = SRPNumber(1)
+    }
 
     /// `random` is for tests; a real pairing takes the system's.
     init(base64: Bool, random: (Int) -> [UInt8] = SRPClient.secureRandom) {
@@ -386,9 +398,12 @@ enum AppleCommand: Int {
     case handshake = 2
     case loginNames = 4
     case password = 5
+    case savePassword = 6
     case tabEvent = 8
     case passwordsDisabled = 9
     case reloginNeeded = 10
+    /// Brings up the Passwords app, looking up the site it is given.
+    case openApp = 13
     case hello = 14
     case codes = 16
     case codeFilled = 17
@@ -409,7 +424,26 @@ struct AppleLogin: Identifiable, Equatable, Hashable {
     let user: String
     /// The sites the helper keeps it for, as it says.
     let sites: [String]
+    /// The entry's own title in the Passwords app, when the helper gives one.
+    var title: String? = nil
     var id: String { "apple\u{1}" + user }
+
+    /// The row's second line under a sign-in box (idea 1206): the entry's
+    /// title, else the site it is kept for, as a keychain row shows its
+    /// host, then where it comes from. Every row read "Apple Passwords"
+    /// alone before, so two accounts were told apart by name only.
+    var detail: String {
+        let named = title.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+            ?? sites.lazy.map(AppleLogin.site).first { !$0.isEmpty }
+        return named.map { "\($0) · Apple Passwords" } ?? "Apple Passwords"
+    }
+
+    /// A site as the helper names it, by its host when it is an address.
+    private static func site(_ text: String) -> String {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.contains("://"), let host = URL(string: text)?.host(), !host.isEmpty { return host }
+        return text
+    }
 }
 
 enum AppleMessages {
@@ -438,6 +472,14 @@ enum AppleMessages {
         ["cmd": AppleCommand.tabEvent.rawValue, "tabId": tab, "event": 1]
     }
 
+    /// "Open Passwords App", as Apple's extension sends it from the list
+    /// under a sign-in box: the app comes up with the site in its search
+    /// field. Unsealed, as the extension's is, and answered with nothing.
+    /// Only the page's host goes, never its path.
+    static func openApp(searching host: String) -> [String: Any] {
+        ["cmd": AppleCommand.openApp.rawValue, "searchQueryURL": "https://\(host)/"]
+    }
+
     /// The opening of a pairing: the helper puts its code on screen.
     static func start(_ client: SRPClient) -> [String: Any] {
         let pake = b64json(["TID": client.tid, "MSG": 0, "A": client.serialize(client.publicKey.bytes),
@@ -463,6 +505,21 @@ enum AppleMessages {
     static func loginNames(host: String, tab: Int, client: SRPClient, key: SymmetricKey) throws -> [String: Any] {
         try ask(.loginNames, query: "CmdGetLoginNames4URL", body: ["ACT": 5, "URL": host],
                 host: host, tab: tab, client: client, key: key)
+    }
+
+    /// iCloud Passwords sends command 6 for a new account, with QID
+    /// CmdNewAccount4URL and the old account fields empty (ACT 4).
+    static func savePassword(_ credential: (user: String, password: String), origin: String, tab: Int,
+                             updating: Bool, client: SRPClient, key: SymmetricKey) throws -> [String: Any] {
+        // Apple's extension uses the same sealed fields for changes.
+        let query = updating ? "CmdChangePasswordForLoginName_URL" : "CmdNewAccount4URL"
+        var message = try ask(.savePassword, query: query,
+                              body: ["ACT": 4, "URL": "", "USR": "", "PWD": "",
+                                     "NURL": origin, "NUSR": credential.user, "NPWD": credential.password],
+                              host: origin, tab: tab, client: client, key: key)
+        // The site goes only inside the sealed body of a save request.
+        message["url"] = nil
+        return message
     }
 
     static func password(user: String, host: String, tab: Int, client: SRPClient, key: SymmetricKey) throws -> [String: Any] {
@@ -516,6 +573,33 @@ enum AppleMessages {
         return nil
     }
 
+    private static func saveStatus(_ answer: [String: Any]) throws -> Int {
+        let value = answer["STATUS"]
+        guard let status = int(value),
+              (value as? NSNumber).map({ CFGetTypeID($0) != CFBooleanGetTypeID() }) ?? true
+        else { throw ApplePasswordsError.malformed("missing or invalid save status") }
+        return status
+    }
+
+    static func confirmsSave(_ reply: [String: Any], user: String, host: String, updating: Bool,
+                             client: SRPClient, key: SymmetricKey) throws -> Bool {
+        guard reply["payload"] != nil else {
+            if let status = try? saveStatus(reply), status != 0 { throw ApplePasswordsError.status(status) }
+            return false
+        }
+        let answer = try readSealed(reply, client, key: key)
+        if reply["cmd"] as? Int == AppleCommand.loginNames.rawValue {
+            // An unchanged list proves nothing about an existing password.
+            guard !updating else { return false }
+            return try readSaveLogins(answer).contains {
+                $0.user == user && ApplePasswords.belongs($0.sites, to: host, wide: false)
+            }
+        }
+        let status = try saveStatus(answer)
+        guard status == 0 else { throw ApplePasswordsError.status(status) }
+        return true
+    }
+
     /// The helper's numbers, once it has put its code on screen.
     static func readStart(_ reply: [String: Any], _ client: SRPClient) throws -> (serverKey: [UInt8], salt: [UInt8]) {
         let pake = try pake(reply, client)
@@ -560,10 +644,28 @@ enum AppleMessages {
         return answer
     }
 
-    /// The entries of an answer: under "Entries", or as Entry_0, Entry_1…
+    /// The entries of an answer: under "Entries", or as Entry_0, Entry_1…,
+    /// in the helper's order, counted as numbers (Entry_10 after Entry_9).
     private static func entries(_ answer: [String: Any]) -> [[String: Any]] {
         if let list = answer["Entries"] as? [[String: Any]] { return list }
-        return answer.keys.filter { $0.hasPrefix("Entry_") }.sorted().compactMap { answer[$0] as? [String: Any] }
+        return answer.keys.compactMap { key in key.hasPrefix("Entry_") ? Int(key.dropFirst(6)).map { ($0, key) } : nil }
+            .sorted { $0.0 < $1.0 }.compactMap { answer[$0.1] as? [String: Any] }
+    }
+
+    /// The sites an entry is kept for, as the helper says: its `sites`, or,
+    /// with none listed, its `highLevelDomain` (the registrable domain the
+    /// Passwords app files it under, which the helper sends beside them).
+    /// `sites` lists only where an account was used; an entry whose list
+    /// came back empty was dropped by every filter (`belongs`) though the
+    /// helper had answered for this very site. The domain reaches as far as
+    /// `wide` does already (a host sharing it), and no further: a box that
+    /// only might be a sign-in's still needs the host itself.
+    static func sites(of entry: [String: Any]) -> [String] {
+        let listed = entry["sites"] as? [String] ?? []
+        guard !listed.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
+              let domain = (entry["highLevelDomain"] as? String)?.trimmingCharacters(in: .whitespaces), !domain.isEmpty
+        else { return listed }
+        return [domain]
     }
 
     /// Names only. The helper's marker for a site you told never to save is
@@ -573,10 +675,40 @@ enum AppleMessages {
         case 0:
             return entries(answer).compactMap { entry in
                 guard let user = entry["USR"] as? String, user != "Passwords not saved" else { return nil }
-                return AppleLogin(user: user, sites: entry["sites"] as? [String] ?? [])
+                let title = (entry["title"] as? String) ?? (entry["customTitle"] as? String)
+                return AppleLogin(user: user, sites: sites(of: entry), title: title)
             }
         case 3: return []
         case let status: throw ApplePasswordsError.status(status ?? -1)
+        }
+    }
+
+    /// A write needs an affirmative lookup before it can assume a name is
+    /// free. A malformed list or Apple's "never save" marker stops it.
+    static func readSaveLogins(_ answer: [String: Any], explicitSites: Bool = false) throws -> [AppleLogin] {
+        switch try saveStatus(answer) {
+        case 3: return []
+        case 0:
+            let list = entries(answer)
+            guard list.allSatisfy({ $0["USR"] is String }),
+                  answer["Entries"] is [[String: Any]] || !list.isEmpty
+            else { throw ApplePasswordsError.malformed("invalid list of saved accounts") }
+            if list.contains(where: {
+                let user = $0["USR"] as? String
+                return user == "Passwords not saved" || user == "Passwords\u{a0}not\u{a0}saved"
+            }) {
+                throw ApplePasswordsError.neverSave
+            }
+            if explicitSites {
+                // The domain fallback is useful for suggestions. Only an
+                // explicitly listed site can authorize a replacement.
+                return list.compactMap { entry in
+                    guard let user = entry["USR"] as? String else { return nil }
+                    return AppleLogin(user: user, sites: entry["sites"] as? [String] ?? [])
+                }
+            }
+            return try readLoginNames(answer)
+        case let status: throw ApplePasswordsError.status(status)
         }
     }
 
@@ -588,7 +720,7 @@ enum AppleMessages {
                 guard let name = entry["USR"] as? String, name == user,
                       let password = entry["PWD"] as? String, !password.isEmpty, password != "Not Included"
                 else { continue }
-                return (name, password, entry["sites"] as? [String] ?? [])
+                return (name, password, sites(of: entry))
             }
             return nil
         case 3: return nil

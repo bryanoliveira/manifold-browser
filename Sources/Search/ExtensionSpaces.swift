@@ -510,7 +510,7 @@ extension Extensions {
         orders = Dictionary(now.map { (ObjectIdentifier($0.browser), $0.listing.tabs.map(\.id)) }, uniquingKeysWith: { a, _ in a })
         ExtensionSpaces.recordedShy = Set(now.flatMap { $0.listing.tabs.filter(\.shy).map(\.id) })
         // A tab opened or closed can make a group or end one.
-        ExtensionWatch.groups.changed()
+        groupWatch.changed()
     }
 
     /// Upstream's `activated`, for a tab of any space: a switch makes the

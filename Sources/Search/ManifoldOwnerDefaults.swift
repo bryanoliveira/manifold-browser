@@ -5,7 +5,6 @@
 
 enum ManifoldOwnerDefaults {
     nonisolated static let values: [String: Any] = [
-        "NSAutomaticInlinePredictionEnabled": false,
         "WebAutomaticSpellingCorrectionEnabled": true,
         "address.shown": false,
         "bookmarks.bar": true,
@@ -58,7 +57,7 @@ enum ManifoldOwnerDefaults {
         "sidebar.player": true,
         "sidebar.position": "left",
         "sidebar.roomy": true,
-        "sidebar.width": 416.0,
+        "sidebar.width": 314.69921875,
         "sidepanel.width": 640.0,
         "sites.styles": true,
         "spaces": true,

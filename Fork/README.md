@@ -30,7 +30,7 @@ to keep merged. So the fork follows a few rules, in this order.
 
 ## What the fork adds
 
-Checked against upstream's code at 1.0.20 (24 Nov 2026). Where upstream has something close, the entry says what
+Checked against upstream's code at 1.0.29 and its main branch of 19 Dec 2026. Where upstream has something close, the entry says what
 it does and what is left that only the fork does.
 
 - **News of upstream releases, without installing them.** Search checks officecommun.com at launch and every hour
@@ -51,7 +51,10 @@ it does and what is left that only the fork does.
   tabs with their space, as in Arc. A window that comes back to a space finds what was opened there meanwhile. Off,
   each window holds its own tabs, as in upstream. Upstream's "Same tabs in every window" (off by default) shares the
   list of tabs between windows. Each window there loads its own copy of every page, so a page shown in two windows
-  costs twice. It is greyed out while this is on.
+  costs twice. Since 1.0.27 its "Move the page to the window you're using" (off by default) makes a shared tab one
+  live page too; the window that gave the page away shows a still, dimmed picture with Bring here. Both are greyed
+  out while this is on. The fork keeps its own: it is on by default, the picture stays live, and sleep, closing
+  and extensions know a page another window holds.
 - **Pins at the top, the same in every space.** The squares at the top of the column are each profile's, as Arc's
   favourites are: every space of a profile shows the same ones, and each is one page across the spaces that share
   the profile's sign-ins, so Gmail pinned there loads once. A space with sign-ins of its own keeps a page of its
@@ -60,23 +63,26 @@ it does and what is left that only the fork does.
   page pinned in several spaces kept once: an import from Zen or Arc gives every space its own copy of the
   favourites, and this merges them. On by default, in Settings › Spaces & Pins › Pins at the top, the same in every
   space; it needs Spaces on. It builds on upstream's Keep in Every Space, which shares one pin when asked and gives
-  each space a tab of its own for it. What is the fork's: every square shared without asking, the squares merged
-  once, and one page across the spaces.
-- **A long row of tabs stays smooth.** Past 100 rows the column builds only the rows in sight, loose, in a group or
-  pinned, as Zen and Firefox lay out only the tabs that show. With 1,700 tabs in one space, selecting a tab held
-  the window for 370–460 ms and now 24; in 10 open groups, 393–433 ms and now 54–82 (`Tests/many_tabs.py`, with
-  `--groups` for the second, three runs of each).
+  each space a tab of its own for it. Since 1.0.25 upstream's "Use the same tab across spaces" (off by default)
+  keeps one page for a shared pin too, within one window; it is greyed out while this is on. What is the fork's:
+  every square shared without asking, the squares merged once, and one page across the spaces and across windows.
+- **A long list of pinned rows stays smooth.** Since 1.0.22 upstream makes only the loose tabs in sight, at any
+  length, and the fork uses that. Upstream still builds every pinned row, every row of an open folder and every
+  row of an open group. Here, past 100 rows, those stacks build only the rows in sight (`LongLists.swift`,
+  `Tests/many_tabs.py --groups`).
 - **A big space costs only what changes.** Three costs grew with every tab in the space, whatever showed.
   - After every change of layout, AppKit works out which parts of the title bar the content covers. SwiftUI
     answers by walking every view in the window. With 1,700 rows drawn this was about half of the main thread's
     work. Keeping the window unmovable while in use skipped it, but with groups made folders (folded rows aren't
     drawn) it saved nothing measurable, and it made scrolling a small space slightly worse. It was taken out.
-  - The column asked for the tab in front, the pins and each group's tabs dozens of times a drawing. Each answer
-    walked the whole row. They are now worked out once a change (`ColumnMemo.swift`).
-  - The extensions' record of the row compared every tab with every other on each change. It looks them up in
-    sets now.
+  - The column asked for the pins, the tabs on show and the loose tabs dozens of times a drawing. Each answer
+    walked the whole row. They are now worked out once a change (`ColumnMemo.swift`). Upstream now keeps the tab
+    in front and each group's tabs the same way, so the fork no longer does those two.
+  - The extensions' record of the row compared every tab with every other on each change. Upstream looks them
+    up in sets now, and the fork uses that.
 
-  Measured on a copy of a real space of 1,681 tabs in 10 groups, three launches of each build:
+  Measured at 1.0.20, before upstream's own work on the column, on a copy of a real space of 1,681 tabs in 10
+  groups, three launches of each build:
 
   | What you do | Before | After |
   |---|---|---|
@@ -116,8 +122,8 @@ it does and what is left that only the fork does.
   Pin Every Group as a Folder. The tabs become pinned rows in a folder of the group's name, folded as it was, and
   can then be carried among the pinned rows. Nothing closes or loads (`GroupToFolder.swift`).
 - **Several picked tabs, beyond upstream's menu for them.** Upstream's menu for tabs picked with ⌘- or ⇧-click acts
-  on all of them, and a drag into a group or a folder takes them all. Here the menu bar's Pin Tab and Unpin Tab do the
-  same when the tab on screen is picked, a drag across the line between pins and tabs takes them all, in their order,
+  on all of them, a drag into a group or a folder takes them all, and since 1.0.27 the menu bar's Pin Tab pins them
+  all. Here the menu bar's Unpin Tab does the same when the tab on screen is picked, a drag across the line between pins and tabs takes them all, in their order,
   and upstream's "Unpin 3 Tabs" keeps their order (`PickedActions.swift`, `Tests/picked_tabs.py`).
 - **The New Tab row is the new tab**, as in Arc and Zen. With new tabs at the top, an empty tab has no row of its own:
   the New Tab row stands for it, lit while you're on it, and takes what you type. It has no cross and can't be
@@ -143,9 +149,9 @@ it does and what is left that only the fork does.
   memory is short chooses when: At a warning (upstream's rule), When critical, or Never, Manifold's default
   (`MemorySleep.swift`, `Tests/memory_sleep.py`).
 - **A pin is closed by a second click.** The first click on a pin's cross, or with the middle button, puts it down
-  as upstream does. A second one, on the pin put down, unpins and closes it. Upstream drew no cross on a pin put
-  down. A pin put down out of sight leaves you on the tab you're on. The same goes for pins drawn as rows
-  (`Browser.closeTab`, `TabCloseTests`, `Tests/pin_row_close.py`).
+  as upstream does. A second one, on the pin put down, unpins and closes it. Upstream draws no cross on a pin put
+  down, unless its "A pinned row's cross deletes the pin" is on, which deletes at the first click and only for
+  rows. The same goes for pins drawn as rows (`Browser.closeTab`, `TabCloseTests`, `Tests/pin_row_close.py`).
 - **Closing a tab with nothing to go back to opens a new tab**, as in Arc and Zen. Upstream landed on the tab beside
   it, a page you weren't reading, which woke and loaded for nothing. Its Split View partner, the tab before it when
   upstream goes back there, and the tab whose link opened it still come first. An empty tab closed still lands
@@ -154,7 +160,8 @@ it does and what is left that only the fork does.
   only the last tab.
 - **Air between the last tab and the buttons at the column's foot**, 8 points, so the rows don't run into them.
 - **A shadow from the page into the column**, with the page edge to edge (cards off), in place of upstream's light
-  hairline, which read as a white border on a column of glass or colour (`PageShadow.swift`). The side panel beside
+  hairline, which read as a white border on a column of colour (`PageShadow.swift`). Upstream now leaves its
+  hairline out on glass and over a Home background; the shadow is left out there too. The side panel beside
   the page gets a seam of shadow for the same reason: upstream's near-white hairline read as a white border beside a
   dark page or panel.
 - **The column and the side panel are whole points wide.** WebKit sizes a page in whole points: a page 2,417.5
@@ -173,8 +180,6 @@ it does and what is left that only the fork does.
   its file. The pages are gathered on the first key and kept while typing goes on: with 2,000 tabs in eight other
   spaces, a key takes 1.7 ms against 1.3 ms without, the first key of a search 8 ms (`OtherSpaceTabs.swift`,
   `Tests/other_space_tabs.py`).
-- **The middle button on Back or Forward opens that page in a new tab**, behind, where a link's middle click would
-  put it; so does a ⌘-click, as in Safari and Chrome (`NavMiddleClick.swift`, `Tests/nav_middle_click.py`).
 - **Each window opens on a new tab at launch**, the others asleep, first among the tabs with new tabs at the top
   (Settings › Spaces & Pins › Open on a new tab, on by default; `ManifoldLaunch.swift`). Upstream's "Start with a
   fresh window" also opens on an empty tab, but it lets go of last time's tabs. A window opened with ⌘N opens on the
@@ -182,20 +187,17 @@ it does and what is left that only the fork does.
   tab in front of the window it came from, and took that page from it, a call included (`Tests/new_window_blank.py`).
 - **A dimmed tab's icon is grey too.** Upstream's "Dim sleeping tabs" (on by default here) fades a sleeping tab's
   title and icon until the pointer is on it. Here the icon also loses its colour while it is dimmed.
-- **The row that makes new tabs at the top** of the tabs, under the pins. Upstream has New tab position: Top; here it
-  is the default, and the New tab row moves up with it.
+- **New tabs at the top** of the tabs, under the pins, by default. It is upstream's New tab position: Top, which
+  since 1.0.25 moves the New tab row up too.
 - **Pinning makes a row**: Pin Tab pins a row, Pin Tab as Square a square (the squares are each profile's). Upstream
   has both commands, the other way round.
 - **Folders anywhere among the pinned rows**, between single pins as in Zen and Arc: a folder's heading is
   carried like a row, and a folder keeps its place when the pin it follows goes (`PinOrder.swift`).
-- **Full screen stays full screen across profiles.** With profiles in one window, choosing a space of another
-  profile brings that profile's window over this one. In full screen upstream took this window out of full screen
-  and put the other into it, so the screen went to the desktop and back. Here the full-screen window stays and
-  shows the other profile's browser instead, and the window out of sight takes the browser that was on screen.
-  Nothing reloads. Out of full screen nothing changes (`FullScreenProfiles.swift`, `Tests/fullscreen_profiles.py`).
 - **Every profile's spaces at the column's foot.** Upstream's One button per space (on by default here) gives each of
   the window's spaces a button. Here, with Profiles in one window, every profile's spaces have one, in the order of
-  the space menu, and a click goes to that space, whichever profile it is in. A right-click opens a space's menu. The
+  the space menu, and a click goes to that space, whichever profile it is in. A right-click opens that space's menu (upstream's opens the
+  menu of the space you're in). Upstream's drag of a button to reorder the spaces works while the buttons are one
+  profile's. The
   menu has Profile, as in Arc: choosing another profile moves the space there with its tabs, pins and folders. A
   profile's first space stays in it (`SpaceStrip.swift`, `Tests/space_strip.py`).
 
@@ -253,6 +255,12 @@ The fork once had its own version of these. Upstream now has them, so the fork u
 - the sidebar button by the window's buttons, in place of the fork's own, which went from titles to icons only to
   hidden;
 - "Dim sleeping tabs", in place of the fork's grey tabs (the fork keeps the grey icon);
+- the middle button or a ⌘-click on Back and Forward, since 1.0.25;
+- full screen kept across profiles, the two profiles trading windows, since 1.0.25;
+- only the loose tabs in sight made, since 1.0.22 (the fork keeps its own for pinned and grouped rows);
+- the New tab row moved to the top with New tab position: Top, since 1.0.25;
+- a pin put down out of sight leaving you on the tab you're on;
+- the extensions' record of the row looked up in sets;
 - each unit-test run in a world of its own that goes when it ends. `TestWorldSweep.swift` still clears what runs
   that crashed left behind.
 
@@ -311,14 +319,12 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   `Closing.swift` keep awake and open a tab another window shows or is busy with; `Extensions.swift` tells extensions of a tab in
   one window; its switch is in `SettingsIndex.swift` and `Settings.swift`. Every hook does nothing with the switch
   off;
-- for long rows (`LongLists.swift`): four stacks in `Side.swift` made lazy past 100 rows;
-- for the column's lists worked out once a change (`ColumnMemo.swift`): `active`, `displayedTabs`, `squarePins`,
-  `listedPins` and the grouping behind `tabs(in:)`, `shownTabs` and `tabShortcutTargets` in `Browser.swift` go
-  through it; the row, its groups, its pairs and `activeID` say they changed in their `didSet`, as do a tab's `pin`,
-  `listed` and `groupID` in `Tab.swift`; the column's loose tabs, its height and its animation's key in
-  `Side.swift`. Its switch is the setting `manifold.columnMemo`;
-- for the extensions' record of the row: `follow` in `Extensions.swift` looks tabs up in sets, always (no switch;
-  it does the same as before);
+- for long lists of pinned rows (`LongLists.swift`): three stacks in `Side.swift` made lazy past 100 rows (the pinned
+  rows, a folder's lines, a group's rows);
+- for the column's lists worked out once a change (`ColumnMemo.swift`): `displayedTabs`, `squarePins`,
+  `listedPins` and `visibleTabs(in:)` in `Browser.swift` go through it; the row, its groups, its pairs and
+  `activeID` say they changed in their `didSet`, as do a tab's `pin`, `listed` and `groupID` in `Tab.swift`; the
+  column's animation's key in `Side.swift`. Its switch is the setting `manifold.columnMemo`;
 - for extensions seeing the open pages of every space (`ExtensionSpaces.swift`): in `Extensions.swift`, `visibleTabs(of:for:)`,
   `browser(of:)`, `indexInWindow` and the window's check for private tabs read its lists; `follow`, `activated` and
   `detach` hand over to it; `attach` tells it the windows changed; `load` and `revive` tell it before WebKit reads
@@ -336,18 +342,16 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   the wipe in `Tests/bench_mcp.py` also remove the world's window place, which AppKit keeps in the real app's
   settings (`NSWindow Frame search (<world>)`), and its emptied settings file;
 - for a dimmed icon in grey: one line in `Mark` in `Icons.swift`;
-- for new tabs at the top: the row that makes them placed by the setting in `Side.swift`, under the line that keeps
-  the pins and groups apart;
 - for a new tab at launch and with ⌘N: one condition in `restoreSession` in `Browser.swift`, ⌘N's window made through
   `ManifoldLaunch.fresh` in `Browsers.newWindow` (`Windows.swift`), and its switch in `SettingsIndex.swift` and
   `Settings.swift`;
 - for groups made folders: two items in the group's menu in `TabGroups.swift`;
 - for pinning rows first (`ManifoldDefaults.pinsRows`): the pin items in `App.swift`, `TabBar.swift` and
   `Shortcuts.swift`;
-- for the New Tab row (`NewTabRow.swift`): `Side.swift` draws `newTabOrLit` in the New Tab row's place, leaves the
-  empty tab out of the rows and counts moves among all the tabs, `SideRow.closable` leaves out the cross, the
-  button calls `newTab`; one line at the start of `Browser.close`; the setting in `SettingsIndex.swift` and
-  `Settings.swift`;
+- for the New Tab row (`NewTabRow.swift`): in `Side.swift`, `looseTabs` leaves the empty tab out of the rows,
+  `columnPlan` and `columnUnit` draw `newTabOrLit` in the New Tab row's place, `looseRow`'s move and `land` count
+  among all the tabs, `SideRow.closable` leaves out the cross, the button calls `newTab`; one line at the start of
+  `Browser.close`; the setting in `SettingsIndex.swift` and `Settings.swift`;
 - for groups as folders (`GroupsAsFolders.swift`): `Prefs.usesTabGroups` starts from its setting in `Prefs.swift`;
   `tabGroups`' `didSet` in `Browser.swift` calls it; the groups note's detail and its entry in `SettingsIndex.swift`,
   its switch in `Settings.swift`;
@@ -357,21 +361,17 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
 - for the wait when memory is short (`MemorySleep.swift`): the line in `watchForSleep` in `Sleep.swift` that answers
   macOS's memory events, and its row in `SettingsIndex.swift` and `Settings.swift`;
   the Save power entry's detail, its own entry and its switch in `SettingsIndex.swift` and `Settings.swift`;
-- for a pin closed by a second click: `Browser.closeTab`, the guard on `leave` where a pin is put down in
-  `Browser.close`, and in `Side.swift` the square's middle click, the row's `closable` and its cross, and the
+- for a pin closed by a second click: `Browser.closeTab`, and in `Side.swift` the square's middle click, the row's `closable` and its cross, and the
   close given to pinned rows, in the pins' list and in their folders;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
 - the air above the foot: `footHeight` in `Side.swift`;
 - for the shadow from the page: the hairline's line in `Side.swift`, and the side panel's in `SidePanel.swift`;
 - for whole-point widths: `sideWidth` and `panelWidth` in `App.swift`, and the column's `width` in `Side.swift`;
-- for the middle button on Back and Forward (`NavMiddleClick.swift`): an overlay on each in `TabBar.swift`'s `Wheel`;
 - for other spaces' tabs in the field (`OtherSpaceTabs.swift`): in `Browser.swift`, the end of `tabOffers`, ⌘K's line in
   `guess`, and the tab looked up in `submit` and `take`;
 - for moving tabs to other profiles' spaces (`CrossProfileMove.swift`): one line in each of the two Move to Space menus
   in `TabBar.swift`;
-- for full screen across profiles (`FullScreenProfiles.swift`): one call in `Browsers.bring` in `OneWindow.swift`;
-  `SceneSlot.browser` and `Browsers.frames` in `Windows.swift` no longer private; `Lights.forget` in `Lights.swift`;
 - for the picked tabs (`PickedActions.swift`): the pin items in `App.swift` and `Shortcuts.swift` and the column's
   `land` in `Side.swift` call `…Picked`; in `TabBar.swift`, "Unpin N Tabs" goes last first;
 - for folders among the pinned rows (`PinOrder.swift`): a field on `PinFolder` and the level's walk in
@@ -381,16 +381,18 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   `ExtensionShims.swift`, one line in `prepare`, the keepalive added to the shim in `shim(for:)`, and `preparation`
   set to a value of the fork's own ("8+manifold.2"), so it never equals one upstream uses;
 - for every profile's spaces on the buttons (`SpaceStrip.swift`): in `Spaces.swift`, `SpaceButtons` lists
-  `SpaceStrip.listed` and counts `SpaceStrip.count`, `SpaceButton` takes a right-click, and the space menu's Profile
-  item; one line in `Bench.swift` that hands the fork's own test actions to `ForkBench.swift`;
+  `SpaceStrip.listed`, counts `SpaceStrip.count` and drags only one profile's row, `SpaceButton`'s right-click opens
+  that space's menu, and the space menu's Profile item; one line in `Bench.swift` that hands the fork's own test actions to `ForkBench.swift`;
 - for the switches' keychain mark: one line in `SwitchMark.given` in `PageHands.swift`;
-- for open tabs for the iPhone (`RemoteTabs.swift`): one line in `Sync.pass` and one in `Sync.turnOff`;
+- for open tabs for the iPhone (`RemoteTabs.swift`): one line at the end of `Sync.pass`'s task and one in `Sync.turnOff`;
 - for one page in every window beside upstream's "Same tabs in every window": that setting is greyed out in
   `SettingsIndex.swift` while ours is on, and read as off in `Prefs.swift`, so only one of the two rewrites the rows;
 - for extensions kept to their sites (`ExtensionSpaces.swift`): in `Extensions.swift`, `seen(_:for:)`,
   `visibleTabs`, `indexInWindow` and the address watch in `watch`; one line each in `apply` and `grantClick` in
   `ExtensionSiteAccess.swift`;
-- for the column's lists worked out once a change: `looseRow` in `Spaces.swift` goes through `ColumnMemo`.
+- for the column's lists worked out once a change: `looseRow` in `Spaces.swift` goes through `ColumnMemo`;
+- for upstream's "Use the same tab across spaces" beside Pins at the top: read as off in `Prefs.swift`
+  (`reusesSharedPins`) and greyed out in `SettingsIndex.swift` while ours is on.
 
 The rename from Search to Manifold is the exception: it touches about 400 lines of upstream's files, and it is
 kept as rules in `Fork/rebrand.py` rather than as edits. After a merge, the script settles every conflict where
