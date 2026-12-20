@@ -43,6 +43,15 @@ enum ManifoldDefaults {
         "manifold.memorySleep": "never",
         // One page in every window (SharedPages.swift).
         "manifold.sharedPages": true,
+        // Links that come together go to the space chosen for the first
+        // (LinkBatch.swift).
+        "manifold.linksTogether": true,
+        // A pin not opened since launch is dimmed like any sleeping tab:
+        // it holds no page, and shouldn't look as if it ran.
+        "tabs.sleep.dimWaitingPins": true,
+        // In full screen the menu bar comes down over the page, which
+        // stays still.
+        "window.menuBarOver": true,
         // Extensions see every space's tabs (ExtensionSpaces.swift).
         "manifold.extensionSpaces": true,
     ].merging(ManifoldOwnerDefaults.values) { _, owner in owner }

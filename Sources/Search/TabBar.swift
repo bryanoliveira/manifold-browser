@@ -2089,6 +2089,7 @@ enum CarryGuard {
     static func open(_ id: UUID, escape: (() -> Void)? = nil, end: @escaping () -> Void) {
         carries[id] = end
         escapes[id] = escape
+        DragScroll.begin()  // Manifold: DragScroll.swift
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
             let consumed = MainActor.assumeIsolated {

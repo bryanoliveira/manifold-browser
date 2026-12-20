@@ -158,6 +158,18 @@ it does and what is left that only the fork does.
   beside it (Settings › Tabs › Closing a tab with nothing to go back to opens a new tab, on by default;
   `CloseToNewTab.swift`, `Tests/close_to_new_tab.py`). Upstream's "Leave a new tab when the last tab closes" covers
   only the last tab.
+- **The column scrolls while you carry a tab near its top or bottom.** Upstream's carry moves a row among the rows
+  in sight and never scrolls, so in a long space a tab couldn't be taken to the top of the list in one go. A clock
+  runs only while a row or square is held, and moves the list under the pointer, faster the nearer the end
+  (`DragScroll.swift`, `DragScrollTests`; not yet tried by hand).
+- **Links that come together open together.** With upstream's Ask which space for links from other apps on, each
+  link was asked about in turn: ten links sent from an iPhone by AirDrop were ten panels. The links that reach
+  Manifold within a second and a half of each other all go to the space chosen for the first, each in a tab, and
+  the panel says how many more came. A link that comes later is asked about on its own (Settings › Spaces › Links
+  that come together open in the same space, on by default; `LinkBatch.swift`, `Tests/link_batch.py`).
+- **Two of upstream's settings are on here**: a pin not opened since launch is dimmed like any sleeping tab
+  (Dim pins not opened since launch), and in full screen the menu bar comes down over the page (Menu bar over the
+  page in full screen), both in `ManifoldDefaults.swift`.
 - **Air between the last tab and the buttons at the column's foot**, 8 points, so the rows don't run into them.
 - **A shadow from the page into the column**, with the page edge to edge (cards off), in place of upstream's light
   hairline, which read as a white border on a column of colour (`PageShadow.swift`). Upstream now leaves its
@@ -365,6 +377,9 @@ The fork adds new files rather than editing upstream's. Upstream files carry onl
   close given to pinned rows, in the pins' list and in their folders;
 - for closing to a new tab (`CloseToNewTab.swift`): the line in `Browser.close` that picks the tab to land on; the
   setting in `SettingsIndex.swift` and `Settings.swift`;
+- for scrolling while a tab is carried (`DragScroll.swift`): the line in `CarryGuard.open` in `TabBar.swift`;
+- for links that come together (`LinkBatch.swift`): in `LinkChooserPanel.swift`, two lines in `ask`, the address's
+  line in `start` and one line in `open`; the setting in `SettingsIndex.swift` and `Settings.swift`;
 - the air above the foot: `footHeight` in `Side.swift`;
 - for the shadow from the page: the hairline's line in `Side.swift`, and the side panel's in `SidePanel.swift`;
 - for whole-point widths: `sideWidth` and `panelWidth` in `App.swift`, and the column's `width` in `Side.swift`;

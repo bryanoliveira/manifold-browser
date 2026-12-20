@@ -60,7 +60,9 @@ final class LinkChooserPanel: ObservableObject {
     func ask(_ url: URL, sender: String?, pid: pid_t? = nil) {
         let waiting = link != nil
         queue.add(url, sender: sender, pid: pid)
+        LinkBatch.arrived(url)  // Manifold: LinkBatch.swift
         guard waiting else { return start() }
+        if let first = link { address = LinkBatch.address(Address.pretty(first), queue: queue) }  // Manifold
         // Still on the one before: back on screen if ⌘H took it away.
         if panel?.isVisible != true { present() }
     }
@@ -122,7 +124,7 @@ final class LinkChooserPanel: ObservableObject {
         let pruned = LinkChooser.pruned(prefs.linkChoices, known: Set(Spaces.known.keys))
         if pruned != prefs.linkChoices { prefs.linkChoices = pruned }
         title = LinkChooser.title(sender: current.sender)
-        address = Address.pretty(current.url)
+        address = LinkBatch.address(Address.pretty(current.url), queue: queue)  // Manifold: LinkBatch.swift
         site = SpaceRoutes.site(of: current.url)
         alwaysShown = prefs.sendsLinksToSpaces && site != nil
         always = false
@@ -255,6 +257,7 @@ final class LinkChooserPanel: ObservableObject {
         guard Links.open(url, in: row.space, little: !makesRule && Shared.prefs.littleLinks) else { return lost() }
         remember(row.space)
         batch?.opened = true
+        LinkBatch.openRest(of: &queue, in: row.space)  // Manifold: LinkBatch.swift
         next()
     }
 

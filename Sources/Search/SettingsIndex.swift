@@ -948,6 +948,13 @@ enum SettingsIndex {
               more: "A small panel lists every space: a number key opens the link in that space, and Return in the marked one. With Send links to a space on, Always saves a rule for its site.",
               keys: ["links.ask", "links.ask.last"],
               words: ["choose space", "which space", "links from other apps", "panel", "ask"], advanced: true, within: "spaces.extras"),
+        // Manifold (LinkBatch.swift).
+        .init(id: LinkBatch.key, group: "spaces", icon: "square.stack",
+              title: "Links that come together open in the same space",
+              detail: "One choice for several links sent at once, each in a tab",
+              more: "Links that reach Manifold within a moment of each other, as several sent from an iPhone by AirDrop do, all go to the space you choose for the first. Off, each is asked about in turn.",
+              keys: [LinkBatch.key],
+              words: ["airdrop", "several links", "many links", "batch", "list of links", "all at once", "choose space"], advanced: true, within: "spaces.extras"),
         .init(id: "pins.sameTab", group: "spaces", icon: "pin",
               title: "Use the same tab across spaces",
               detail: "A pin kept in every space keeps its page in spaces that share sign-ins",
@@ -1516,6 +1523,7 @@ enum SettingsIndex {
         case "tabs.frontBeside", "tabs.newAfterCurrent": return prefs.newTabPlace == .next
         case SharedPages.liveKey: return SharedPages.wanted  // Manifold
         case "pins.sameTab": return prefs.usesSpaces && !SharedPins.on  // Manifold: Pins at the top does it
+        case LinkBatch.key: return prefs.usesSpaces && prefs.asksSpaceForLinks  // Manifold
         case "tabs.mirror": return !SharedPages.wanted  // Manifold: one of the two ways at a time
         case "updates.auto": return !ManifoldUpdates.onlyTells  // Manifold installs nothing
         case "newtab.recent", "newtab.arc": return prefs.floatingNewTab
@@ -1587,6 +1595,7 @@ enum SettingsIndex {
         case "tabs.frontBeside", "tabs.newAfterCurrent": return "Only with New tab position on After current"
         case SharedPages.liveKey: return "Only with One page in every window on"
         case "pins.sameTab": return "Only with Spaces on, and Pins at the top, the same in every space off"
+        case LinkBatch.key: return "Only with Spaces and Ask which space for links from other apps on"
         case "tabs.mirror": return "Off while One page in every window is on"
         case "updates.auto": return "Manifold tells you about upstream releases and installs nothing"
         case "newtab.recent", "newtab.arc": return "Only with the new tab in a floating field"

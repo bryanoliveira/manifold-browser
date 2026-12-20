@@ -1350,6 +1350,9 @@ struct SettingsPanel: View {
         case "spaces.spread": Switch(on: $prefs.spreadDoor)
         case "spaces.spreadPages": Switch(on: $prefs.spreadPages)
         case "links.ask": Switch(on: $prefs.asksSpaceForLinks)
+        case LinkBatch.key:  // Manifold
+            Switch(on: Binding(get: { Store.settings.bool(forKey: LinkBatch.key) },
+                               set: { Store.settings.set($0, forKey: LinkBatch.key); prefs.objectWillChange.send() }))
         case "pins.sameTab": Switch(on: $prefs.pinsSameTab)
         case "pins.list": Switch(on: $prefs.listsPins)
         case "pins.listedTiles": Switch(on: $prefs.listedPinsTiles)
